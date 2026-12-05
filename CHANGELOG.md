@@ -5,7 +5,10 @@ changes behaviour (a command, flag or field, a new refusal or warning, a change 
 patch only fixes behaviour back to what was intended. Breaking changes are marked **Breaking**. After
 upgrading, run `craft init` at the root of each programme; it reports the version it refreshed from.
 
-## Unreleased
+## 0.4.0 — 2026-12-04
+
+An edited registered hypothesis is re-reviewed only when named, the referee names a blocking flaw wherever it
+recurs, and closure words a criterion that disagrees with its hypothesis as that criterion (#32, #34, #35).
 
 - `craft review` no longer re-reviews a registered hypothesis that was edited unless it is named
   (`--hyp H1`); a review that does not name it says how, and a named one says first that the
