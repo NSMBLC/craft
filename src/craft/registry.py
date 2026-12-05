@@ -586,6 +586,10 @@ def board_text(inv: InvestigationPaths, state: InvestigationState, typed=None) -
         odd = [f for f, _ in unrecognised(h.fm, "hypothesis")]
         if odd:
             flags.append("fields CRAFT does not read: " + ", ".join(odd))
+        named = named_by_siblings(state, h.id)
+        if named:
+            flags.append("registered, but a later referee found the same construction blocking: "
+                         + ", ".join(f"{o}:{oid} names {where}" for o, oid, where in named))
         if h.post_hoc:
             flags.append("criteria changed after registration (post-hoc)")
         elif h.changed_since_registration:
@@ -664,3 +668,26 @@ def public(inv: InvestigationPaths, state: InvestigationState) -> dict:
         "next": {"who": who, "command": cmd, "why": why},
         "blocked": blocked_reason(inv, state),
     }
+
+
+def named_by_siblings(state: InvestigationState, hid: str, reviewed: list[str] | None = None) -> list[tuple[str, str, str]]:
+    """Blocking objections on other hypotheses that name the same construction in `hid` (their `also_in`),
+    raised after `hid` was registered: (other hypothesis, objection id, where in `hid`). Only from the
+    hypotheses in `reviewed` when given (#34)."""
+    rec = state.hypotheses.get(hid)
+    if not rec or not rec.registered_sha256:
+        return []
+    from .artifacts.review import also_in_target
+
+    out = []
+    for other, orec in state.hypotheses.items():
+        if other == hid or not orec.rounds or (reviewed is not None and other not in reviewed):
+            continue
+        first = orec.rounds[0]
+        if (rec.registered_at or "") > first.when:
+            continue
+        for o in first.objections:
+            if o.get("severity") != "blocking":
+                continue
+            out += [(other, o["id"], e) for e in o.get("also_in") or [] if also_in_target(e) == hid]
+    return out

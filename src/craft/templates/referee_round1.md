@@ -27,3 +27,9 @@ Severity: "blocking" if running the experiments as designed could not settle the
 and list only advisory notes. Do not invent problems to appear rigorous.
 
 Target each objection precisely: document name and the frontmatter field or section heading.
+
+You review ONE hypothesis. When other hypotheses of the investigation are shown after the documents,
+they are context only: raise no objection against them. But for every BLOCKING objection, check them
+for the same construction (the same definition, threshold, baseline, data choice or rule) and list each
+place it recurs in that objection's `also_in`, as "<hypothesis id> <criterion or field>" (e.g. "H3 C2",
+"H2 outcome_rule"). Leave `also_in` empty when it recurs nowhere.

@@ -967,3 +967,33 @@ def test_each_criterion_states_how_it_is_judged(programme: Craft):
     assert "KILL CRITERION K3 MET" in r.out and "point estimate" in r.out, r.text
     fm, _ = split_frontmatter((c.root / "investigations" / inv2 / "experiments" / "pilot" / "verdict-K2.md").read_text())
     assert fm["judged_on"] == "interval" and fm["label"] == "kill-not-met"
+
+
+def _sibling_flaw(also_in: list[str]) -> dict:
+    return {"no_blocking_objections": False, "summary": "the criterion can never pass", "objections": [{
+        "id": "O1", "category": "measurement", "severity": "blocking",
+        "target": {"document": "hypotheses/H2.md", "section": "criteria"},
+        "statement": "C1's threshold lies outside the range its metric can take, so the criterion can never pass.",
+        "adequate_answer": "A threshold inside the metric's attainable range.", "also_in": also_in}]}
+
+
+@pytest.mark.checkpoint("4.2")
+def test_a_blocking_flaw_is_named_in_sibling_hypotheses(programme: Craft):
+    c = programme
+    inv = open_inv(c)  # H1 registered
+    c.write(f"investigations/{inv}/hypotheses/H2.md", HYP_FIXED_O2)
+    script = c.root.parent / "siblings.json"
+    env = {"CRAFT_REFEREE_BACKEND": "fake", "CRAFT_FAKE_REFEREE": str(script)}
+    # a sibling the referee was not shown is refused, twice -> no round is written
+    script.write_text(json.dumps({"H2:1": _sibling_flaw(["H9 C1"])}))
+    r = c("review", "--hyp", "H2", "--inv", inv, env=env)
+    assert r.code != 0 and "also_in names 'H9 C1', which is not one of the other hypotheses shown (H1)" in r.err, r.text
+    script.write_text(json.dumps({"H2:1": _sibling_flaw(["H1 C1"])}))
+    r = c("review", "--hyp", "H2", "--inv", inv, env=env)
+    assert r.code == 0, r.text
+    assert "same construction in: H1 C1" in r.out
+    assert "Warning — H1 is registered, but the referee on H2 raised H2:O1 as blocking and found the same construction in H1 C1" in r.out
+    text = next((c.root / "investigations" / inv / "review" / "H2").glob("*prompt*")).read_text()
+    assert "----- hypotheses/H1.md -----" in text and "NOT under review here" in text
+    assert board(c)["hypotheses"]["H1"]["status"] == "registered"  # recorded, not locked
+    assert "a later referee found the same construction blocking: H2:O1 names H1 C1" in c("status").out

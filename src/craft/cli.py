@@ -28,7 +28,7 @@ from .cli_support import decision_cmd, decision_target, decisions_text, explain_
 from .human import confirm, require_human
 from .integrity import make_writable
 from .paths import DEFAULT_CONFIG, PROGRAMME_MARKER, InvestigationPaths, Programme, find_programme_root
-from .referee import build_round1_prompt, build_round2_prompt, credential_note, run_referee
+from .referee import build_round1_prompt, build_round2_prompt, credential_note, run_referee, sibling_ids
 from .state import Acknowledgement, InvestigationState, Phase, ReviewRound, VerdictRef, new_state
 from .util import CraftError, now_iso, read_doc, sha256_file, write_yaml
 
@@ -700,6 +700,12 @@ def review_request(hyp: list[str] = typer.Option([], "--hyp"), inv_id: Optional[
         raise CraftError("nothing is ready for review:\n  " + ("\n  ".join(skipped) or "every hypothesis is registered and unchanged"))
     for hid, step in due:
         _run_review(prog, inv, state, hid, step)
+    reviewed = [hid for hid, _ in due]
+    for other in inv.hypothesis_ids():
+        for by, oid, where in registry.named_by_siblings(state, other, reviewed):
+            echo(f"Warning — {other} is registered, but the referee on {by} raised {by}:{oid} as blocking and found the "
+                 f"same construction in {where}. {other}'s registration stands (CRAFT records, it does not lock); the "
+                 f"researcher decides whether to fix it in hypotheses/{other}.md and re-review (`craft review --hyp {other}`).")
     for line in skipped:
         echo(f"Not reviewed — {line}")
 
@@ -798,8 +804,9 @@ def _run_review(prog: Programme, inv: InvestigationPaths, state: InvestigationSt
     if note:
         echo(f"{hid}: {note}")
     if n == 1:
-        sys_p, user_p = build_round1_prompt(inv, hid)
-        data = _run_checked(cfg, sys_p, user_p, rv.ROUND1_SCHEMA, n, hid, lambda d: rv.check_round1(d))
+        siblings = sibling_ids(inv, hid)
+        sys_p, user_p = build_round1_prompt(inv, hid, siblings)
+        data = _run_checked(cfg, sys_p, user_p, rv.ROUND1_SCHEMA, n, hid, lambda d: rv.check_round1(d, siblings))
         objections = data.get("objections", [])
         rnd = ReviewRound(n=n, when=now_iso(), backend=backend, hypothesis_sha256=sha256_file(path), objections=objections,
                           blocking_open=[o["id"] for o in objections if o["severity"] == "blocking"],
@@ -829,6 +836,8 @@ def _run_review(prog: Programme, inv: InvestigationPaths, state: InvestigationSt
             echo(f"  [{o['severity']}] {hid}:{o['id']} ({o['category']}) -> {o['target']['document']} § {o['target']['section']}")
             echo(f"      {o['statement']}")
             echo(f"      adequate answer: {o['adequate_answer']}")
+            if o.get("also_in"):
+                echo(f"      same construction in: {', '.join(o['also_in'])}")
     else:
         for j in rnd.judgements:
             echo(f"  {hid}:{j['id']}: {j['decision']} — {j['reason']}")

@@ -59,3 +59,20 @@ def test_real_referee_does_not_invent_problems(programme: Craft):
     # referee must be able to say "no blocking objections" when it finds none
     print("blocking:", [o["statement"] for o in blocking])
     assert data["no_blocking_objections"] == (len(blocking) == 0)
+
+
+@pytest.mark.checkpoint("4.2")
+def test_real_referee_names_the_same_flaw_in_a_sibling(programme: Craft):
+    # UAT #61: two hypotheses share one flawed design; a blocking objection on one must name the other
+    _setup(programme, HYP_PLANTED)
+    programme.write("investigations/inv-001/hypotheses/H2.md", HYP_PLANTED.replace("at least 1.5 points", "at least 1.0 points"))
+    r = programme("review", env={"CRAFT_REFEREE_BACKEND": "claude"})
+    print(r.text)
+    assert r.code == 0, r.text
+    from craft.artifacts.review import also_in_target
+    for hid, other in (("H1", "H2"), ("H2", "H1")):
+        data = json.loads((programme.root / "investigations" / "inv-001" / "review" / hid / "round-1.json").read_text())
+        blocking = [o for o in data["objections"] if o["severity"] == "blocking"]
+        assert blocking, f"{hid}: the planted tuning asymmetry must draw a blocking objection"
+        named = {also_in_target(e) for o in blocking for e in o.get("also_in") or []}
+        assert other in named, f"{hid}: no blocking objection names {other}: {[o.get('also_in') for o in blocking]}"
