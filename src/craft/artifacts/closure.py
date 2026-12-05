@@ -1,6 +1,7 @@
 """Closing an investigation: route outcomes and open threads to memory, archive intact (Journey 7).
 
-Routing: a supported criterion -> findings; refuted -> refuted; inconclusive, untested registered
+Routing: a supported criterion -> findings; refuted -> refuted (a criterion whose label differs from its
+hypothesis's outcome is worded as that criterion alone, the parent claim kept as context); inconclusive, untested registered
 criteria, draft ideas, unfinished experiments, open questions.md bullets, closure.md anomalies and a
 fired kill criterion -> open questions; questions.md bullets marked answered -> answered questions;
 exploratory experiments that ran -> exploratory work. Dropped hypotheses go nowhere but stay in the archive.
@@ -63,8 +64,17 @@ def close_investigation(prog: Programme, inv: InvestigationPaths, state: Investi
         crit = h.criteria.get(cname, {}) if h else {}
         vfile = inv.root / v.file
         vfm, _ = split_frontmatter(vfile.read_text(encoding="utf-8")) if vfile.exists() else ({}, "")
-        claim_text = f"{h.claim if h else ''} [{v.criterion}: {crit.get('metric')} {crit.get('op')} {crit.get('threshold')}]"
+        test = f"{crit.get('metric')} {crit.get('op')} {crit.get('threshold')}"
         tags = _tags(h, v.post_hoc)
+        # a criterion whose label differs from its hypothesis's outcome establishes only itself: say what it
+        # measured, and keep the parent claim as context, never as the entry's own text (#32)
+        if h and h.status in registry.OUTCOMES and h.status != v.label:
+            observed = vfm.get("observed")
+            claim_text = (f"{v.criterion} {v.label}: {test}" + (f" (observed {observed})" if observed is not None else "")
+                          + f", a criterion of {h.ref}, which was {h.status} overall")
+            tags |= {"scope": "criterion", "parent_claim": h.claim}
+        else:
+            claim_text = f"{h.claim if h else ''} [{v.criterion}: {test}]"
         lineage = {
             "hypothesis": hid,
             "criterion": v.criterion,

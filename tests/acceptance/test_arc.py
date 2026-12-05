@@ -686,6 +686,12 @@ def test_28_close_routes_mixed_outcome_and_open_threads(arc: Craft):
     refuted = read_jsonl(arc.root / "memory" / "refuted.jsonl")
     open_q = read_jsonl(arc.root / "memory" / "open-questions.jsonl")
     assert [f["lineage"]["criterion"] for f in findings] == ["H1:C2", "H2:C1"]
+    # H1 was refuted: its passed C2 is worded as that criterion, with H1's claim as context only (#32)
+    assert findings[0]["scope"] == "criterion" and findings[0]["hypothesis_outcome"] == "refuted"
+    assert findings[0]["claim"].startswith("H1:C2 supported: ") and "which was refuted overall" in findings[0]["claim"]
+    assert findings[0]["parent_claim"] and findings[0]["parent_claim"] not in findings[0]["claim"]
+    assert "scope" not in findings[1]
+    assert "findings +2 (1 a criterion against its hypothesis's outcome, not a claim of it)" in r.out, r.out
     assert findings[1]["origin"] == "agent" and findings[1]["derived_from"] == "experiments/exp1/verdict-H1-C1.md"
     assert [r["id"] for r in refuted] == ["R-0001", "R-0002", "R-0003"]
     by_crit = {r["lineage"]["criterion"]: r for r in refuted[1:]}
@@ -715,6 +721,7 @@ def test_29_fresh_session_explains_every_link(arc: Craft):
     r2 = arc.hook_event("user-prompt-submit", prompt="/craft-explain F-0001", hook_event_name="UserPromptSubmit")
     assert "<craft-info>" in r2.out and "Every link resolves" in r2.out
     assert "H1:C2" in r.stdout and "archive/inv-001/experiments/exp1/evidence/c2.json" in r.stdout
+    assert "this entry is one criterion; the hypothesis claimed, and was refuted on:" in r.stdout
     assert "archive/inv-001/review/H1/registered.md: resolves" in r.stdout
     r3 = subprocess.run([sys.executable, "-m", "craft.cli", "explain", "R-0002"], cwd=arc.root, capture_output=True, text=True, env=env)
     assert "POST-HOC" in r3.stdout

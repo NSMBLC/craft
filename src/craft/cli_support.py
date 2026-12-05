@@ -190,6 +190,9 @@ def explain_text(prog: Programme, entry_id: str) -> tuple[str, int]:
         out.append("  POST-HOC: the criterion was changed after registration; the label is the pre-registered one")
     if rec.get("outcome_basis"):
         out.append(f"  hypothesis {rec.get('hypothesis')} {rec.get('hypothesis_outcome')}, {rec['outcome_basis']}")
+    if rec.get("scope") == "criterion":
+        out.append(f"  this entry is one criterion; the hypothesis claimed, and was {rec.get('hypothesis_outcome')} on: "
+                   f"{rec.get('parent_claim')}")
     for lim in rec.get("limitations") or []:
         out.append(f"  LIMITATION (found after the verdict, {lim.get('when', '')[:10]}): {lim.get('text')} [source: {lim.get('source')}]")
     for c in rec.get("corrections") or []:
