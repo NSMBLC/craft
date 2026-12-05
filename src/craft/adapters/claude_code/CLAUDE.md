@@ -55,7 +55,8 @@ messages when it matters: follow them, and fix everything a refusal lists before
    Cargo.lock`) before the first verdict; a new package is `craft propose package`, dropping one (or a
    whole lock file) is `craft propose remove`, then stop until the researcher decides. Check evidence with `--dry-run` before an expensive run,
    then `craft verdict <exp> --criterion H1:C1 --evidence <file>` (kill criteria: `--criterion K1`).
-   A met kill criterion halts new work: judge only the evidence its message lists, then stop and report.
+   Run and judge kill criteria first, from only the runs they need, before any other work. A met kill
+   criterion halts new work: judge only the evidence its message lists, then stop and report.
 6. **After every verdict or new source, suggest** up to three follow-ups (a question, hypothesis or
    experiment, `derived_from:` what prompted it); write only those the researcher accepts.
 7. **Closure** is the researcher's choice: fill `closure.md`, run `craft validate closure`, then ask

@@ -5,6 +5,11 @@ changes behaviour (a command, flag or field, a new refusal or warning, a change 
 patch only fixes behaviour back to what was intended. Breaking changes are marked **Breaking**. After
 upgrading, run `craft init` at the root of each programme; it reports the version it refreshed from.
 
+## Unreleased
+
+- The playbook tells the agent to order a pilot so its kill criteria are run and judged first, before any
+  other work (#63).
+
 ## 0.4.0 — 2026-12-04
 
 An edited registered hypothesis is re-reviewed only when named, the referee names a blocking flaw wherever it
