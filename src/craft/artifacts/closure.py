@@ -1,6 +1,7 @@
 """Closing an investigation: route outcomes and open threads to memory, archive intact (Journey 7).
 
-Routing: a supported criterion -> findings; refuted -> refuted; inconclusive, untested registered
+Routing: a supported criterion -> findings; refuted -> refuted (a criterion whose label differs from its
+hypothesis's outcome is worded as that criterion alone, the parent claim kept as context); inconclusive, untested registered
 criteria, draft ideas, unfinished experiments, open questions.md bullets, closure.md anomalies and a
 fired kill criterion -> open questions; questions.md bullets marked answered -> answered questions;
 exploratory experiments that ran -> exploratory work. Dropped hypotheses go nowhere but stay in the archive.
@@ -63,8 +64,8 @@ def close_investigation(prog: Programme, inv: InvestigationPaths, state: Investi
         crit = h.criteria.get(cname, {}) if h else {}
         vfile = inv.root / v.file
         vfm, _ = split_frontmatter(vfile.read_text(encoding="utf-8")) if vfile.exists() else ({}, "")
-        claim_text = f"{h.claim if h else ''} [{v.criterion}: {crit.get('metric')} {crit.get('op')} {crit.get('threshold')}]"
-        tags = _tags(h, v.post_hoc)
+        claim_text, scoped = criterion_text(h, v.criterion, v.label, crit, vfm.get("observed"))
+        tags = _tags(h, v.post_hoc) | scoped
         lineage = {
             "hypothesis": hid,
             "criterion": v.criterion,
@@ -90,7 +91,7 @@ def close_investigation(prog: Programme, inv: InvestigationPaths, state: Investi
         elif v.label == "refuted":
             put("refuted", "R", {"claim": claim_text, **tags, "lineage": lineage})
         else:
-            put("open", "Q", {"question": f"inconclusive: {claim_text}", **tags,
+            put("open", "Q", {"question": claim_text if scoped else f"inconclusive: {claim_text}", **tags,
                               "context": vfm.get("rationale", ""), "lineage": lineage})
 
     for h in hyps.values():
@@ -151,6 +152,21 @@ def close_investigation(prog: Programme, inv: InvestigationPaths, state: Investi
     shutil.move(str(inv.root), str(archive_root))
     mem.build_index(prog)
     return routed
+
+
+def criterion_text(h: "registry.HypView | None", criterion: str, label: str, crit: dict, observed) -> tuple[str, dict]:
+    """The memory text for one judged criterion, and the tags that mark it as criterion-scoped.
+
+    A criterion whose label differs from its hypothesis's outcome (a passed criterion of a refuted
+    hypothesis, a failed one of a supported hypothesis, an inconclusive one of a settled hypothesis)
+    establishes only itself: the text says what it measured, and the parent claim is kept as context,
+    never as the entry's own text (#32)."""
+    test = f"{crit.get('metric')} {crit.get('op')} {crit.get('threshold')}"
+    if h and h.status in registry.OUTCOMES and h.status != label:
+        text = (f"{criterion} {label}: {test}" + (f" (observed {observed})" if observed is not None else "")
+                + f", a criterion of {h.ref}, which was {h.status} overall")
+        return text, {"scope": "criterion", "parent_claim": h.claim}
+    return f"{h.claim if h else ''} [{criterion}: {test}]", {}
 
 
 def _archived(inv: InvestigationPaths, arch: str, pointer: str) -> str:

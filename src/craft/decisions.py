@@ -162,8 +162,17 @@ def close(prog: Programme, inv_id: str | None, note: str, confirm: Confirm, via:
     routed = close_investigation(prog, inv, state, (note + " " if note else "") + f"[via {via}]")
     extra = "".join(f", {label} +{len(routed[k])}" for k, label in (("answered", "answered questions"),
                                                                       ("exploratory", "exploratory work")) if routed[k])
-    return preview + (f"\nClosed. findings +{len(routed['finding'])}, refuted +{len(routed['refuted'])}, "
+    return preview + (f"\nClosed. findings +{len(routed['finding'])}{_criterion_only(prog, routed['finding'])}, "
+                      f"refuted +{len(routed['refuted'])}{_criterion_only(prog, routed['refuted'])}, "
                       f"open questions +{len(routed['open'])}{extra}. Archived to archive/{state.id}/.")
+
+
+def _criterion_only(prog: Programme, ids: list[str]) -> str:
+    """How many of the entries closure just wrote are a criterion that disagrees with its hypothesis's outcome."""
+    from . import memory as mem
+
+    n = sum((mem.find_entry(prog, i) or {}).get("scope") == "criterion" for i in ids)
+    return f" ({n} a criterion against its hypothesis's outcome, not a claim of it)" if n else ""
 
 
 def untaint(prog: Programme, inv_id: str | None, note: str, accept_current: bool, confirm: Confirm, via: str) -> str:

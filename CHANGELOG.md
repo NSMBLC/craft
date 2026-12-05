@@ -11,6 +11,11 @@ upgrading, run `craft init` at the root of each programme; it reports the versio
   (`--hyp H1`); a review that does not name it says how, and a named one says first that the
   hypothesis leaves registered and which review cycle starts. The board's "edited since registration"
   says the same (#35).
+- At closure, a criterion whose label differs from its hypothesis's outcome goes to memory worded as that
+  criterion, with its metric, threshold and observed value: a passed criterion of a refuted hypothesis
+  (findings), a failed one of a supported hypothesis (refuted), an inconclusive one of a settled hypothesis
+  (open questions). The hypothesis's claim is kept as context (`scope: criterion`, `parent_claim`, shown by
+  `craft explain`), not as the entry's text, and the closure summary counts these apart (#32).
 - The round-1 referee also sees the investigation's other hypotheses, as context only, and lists in each
   blocking objection's `also_in` where the same construction recurs ("H3 C2"). `craft review` prints it,
   warns when a named hypothesis is already registered (its registration stands), and the board flags that
