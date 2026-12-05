@@ -34,7 +34,8 @@ def _template(name: str) -> str:
 
 
 def build_documents(inv: InvestigationPaths, hid: str) -> str:
-    """The referee sees one hypothesis at a time, with the problem and the literature as they are now."""
+    """The referee reviews one hypothesis at a time, with the problem and the literature as they are now; round 1
+    also shows the other hypotheses as context, so a flaw is named wherever it recurs (`sibling_section`)."""
     parts = []
     for rel in DOC_ORDER:
         rel = rel.format(hypothesis=f"hypotheses/{hid}.md")
@@ -65,10 +66,40 @@ def data_section(inv: InvestigationPaths) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_round1_prompt(inv: InvestigationPaths, hid: str) -> tuple[str, str]:
+def sibling_ids(inv: InvestigationPaths, hid: str) -> list[str]:
+    """The investigation's other hypotheses with a design to compare: drafts and registered, not dropped or parked ideas."""
+    from .artifacts.hypothesis import is_idea
+    from .util import read_doc
+
+    out = []
+    for other in inv.hypothesis_ids():
+        if other == hid:
+            continue
+        try:
+            fm, _ = read_doc(inv.hypothesis(other))
+        except CraftError:
+            continue
+        if not fm.get("dropped") and not is_idea(fm):
+            out.append(other)
+    return out
+
+
+def sibling_section(inv: InvestigationPaths, hid: str, siblings: list[str]) -> str:
+    """The other hypotheses, shown so a flaw found in this one is named wherever else it appears (#34)."""
+    if not siblings:
+        return ""
+    parts = [f"===== other hypotheses in this investigation (context only: they are NOT under review here; "
+             f"name them only in `also_in`) ====="]
+    for other in siblings:
+        parts.append(f"----- hypotheses/{other}.md -----\n{inv.hypothesis(other).read_text(encoding='utf-8')}")
+    return "\n".join(parts) + "\n"
+
+
+def build_round1_prompt(inv: InvestigationPaths, hid: str, siblings: list[str] | None = None) -> tuple[str, str]:
+    siblings = sibling_ids(inv, hid) if siblings is None else siblings
     return _template("referee_round1.md"), (
         f"Review the design of hypothesis {hid} in the following documents. Respond with JSON matching the schema.\n\n"
-        + build_documents(inv, hid)
+        + build_documents(inv, hid) + sibling_section(inv, hid, siblings)
     )
 
 

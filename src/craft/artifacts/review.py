@@ -28,6 +28,7 @@ ROUND1_SCHEMA = {
                     },
                     "statement": {"type": "string"},
                     "adequate_answer": {"type": "string"},
+                    "also_in": {"type": "array", "items": {"type": "string"}},
                 },
                 "required": ["id", "category", "severity", "target", "statement", "adequate_answer"],
             },
@@ -63,7 +64,13 @@ PRESCRIPTIVE_RE = re.compile(
 )
 
 
-def check_round1(data: dict) -> list[str]:
+def also_in_target(entry: str) -> str:
+    """The hypothesis an `also_in` entry names: its first word, as in "H3 C2"."""
+    words = str(entry).replace(":", " ").split()
+    return words[0] if words else ""
+
+
+def check_round1(data: dict, siblings: list[str] | None = None) -> list[str]:
     """Structural + etiquette problems in a round-1 review. Empty list = acceptable."""
     problems = []
     if not isinstance(data, dict):
@@ -85,6 +92,14 @@ def check_round1(data: dict) -> list[str]:
         tgt = o.get("target") or {}
         if not tgt.get("document") or not tgt.get("section"):
             problems.append(f"objection {oid} does not target a document and section")
+        also = o.get("also_in") or []
+        if not isinstance(also, list):
+            problems.append(f"objection {oid} also_in must be a list")
+        elif siblings is not None:
+            for entry in also:
+                if also_in_target(entry) not in siblings:
+                    problems.append(f"objection {oid} also_in names '{entry}', which is not one of the other "
+                                    f"hypotheses shown ({', '.join(siblings) or 'none'})")
         text = f"{o.get('statement', '')} {o.get('adequate_answer', '')}"
         m = PRESCRIPTIVE_RE.search(text)
         if m:
