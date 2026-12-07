@@ -274,7 +274,7 @@ def awaits(prog: Programme, inv_id: str, verb: str) -> bool:
         return st.tainted
     if verb == "close":
         who, cmd, _ = registry.next_action(inv, st)
-        return who == "researcher" and cmd.startswith("/craft-close")
+        return who == "researcher" and "/craft-close" in cmd
     return False
 
 
@@ -306,7 +306,7 @@ def decision_cmd(prog: Programme, inv_id: str, cmd: str) -> str:
     """`cmd` as the researcher should type it: bare when it reaches `inv_id` unambiguously, else with --inv."""
     import re
 
-    m = re.match(r"/craft-(\w+)", cmd)
+    m = re.search(r"/craft-(\w+)", cmd)
     if not m or "--inv" in cmd or len(prog.list_investigations()) <= 1:
         return cmd
     verb = m.group(1)
