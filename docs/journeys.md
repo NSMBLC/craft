@@ -8,8 +8,8 @@ the researcher's own attempts to bypass them, not merely the agent's good intent
 coverage map at the end ties every checkpoint to the failure mode it guards.
 
 CRAFT enforces in three ways, and only three. It *prevents* the researcher's decisions from being
-taken by anyone else (approving, closing, correcting, resolving), keeps the agent from creating
-registration tags, and keeps the agent's file tools out of memory and the archive. It *gates* every result at the verdict, checking the record against git. Everything
+taken by anyone else (approving, closing, correcting, resolving) and keeps the agent's file tools out of
+memory and the archive. It *gates* every result at the verdict, checking the record against git. Everything
 else it *discloses*: allowed, recorded, and shown wherever the result is shown.
 
 Research is not linear, and CRAFT does not pretend it is. Nothing the researcher *plans* is

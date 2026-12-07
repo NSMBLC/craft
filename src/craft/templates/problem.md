@@ -10,12 +10,10 @@ cost_of_not_answering: ""
 kill_criteria:          # conditions under which this investigation is abandoned early
   - id: K1
     condition: ""
-    # metric: ""        # optional: make it mechanically checkable by `craft verdict`
+    # metric: ""        # optional: computed by `craft verdict --criterion K1` (else the researcher judges it)
     # op: "<"
     # value: 0
     # judged_on: point      # point (default) | interval (the whole 95% interval meets it) | upper_bound | lower_bound
-    # from: [H1:C1, H2:C1]   # optional: judged from these recorded verdicts (judged_on applies to each), not an evidence file
-    # combine: all          # all: met when every cited result meets it; any: when one does
 memory_acknowledgements: {acks}
 ---
 

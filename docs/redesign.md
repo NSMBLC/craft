@@ -16,12 +16,18 @@ trusted; the protocol guards against an agent under pressure to produce results.
 
 | Level | What CRAFT does | Applies to |
 |---|---|---|
-| Prevent | Blocks the action | `/craft-approve`, `/craft-close`, `/craft-correct`, `/craft-resolve` run by the agent; the agent creating `craft/` tags; agent file-tool writes into `memory/` and the archive |
+| Prevent | Blocks the action | `/craft-approve`, `/craft-close`, `/craft-correct`, `/craft-resolve` run by the agent; agent file-tool writes into `memory/` and the archive; a typed git command that writes a `craft/` tag |
 | Gate | `craft verdict` refuses until the record is consistent | Evidence committed after the registration tag; code and data committed; criterion read at the tag |
 | Disclose | Allowed, recorded, shown on the board, in `explain` and at closure | Criteria edited after registration; several runs for one criterion; generator code changed between runs; the lock file changed since registration; evidence never judged |
 | Trust | The playbook | Plan before running; kill criteria first; park ideas; record why a criterion will not be judged as an anomaly in `closure.md` |
 
 The list of disclosures grows only when a field report shows a gap.
+
+Blocking typed tag commands is not airtight: a script the agent runs can create a tag, and anything CRAFT could
+use to mark its own tags the same script could forge. So a registration is also checked at the verdict: its
+tag must sit on the commit of a clean referee round for that hypothesis, and every tag is pushed to the
+protected remote. Forging one means fabricating referee output, which history keeps. This is the same trust
+boundary the state file had; the threat is an agent under pressure, not one forging records on purpose.
 
 ## Git conventions
 
@@ -38,6 +44,24 @@ The list of disclosures grows only when a field report shows a gap.
   repository with `receive.denyNonFastForwards` and `receive.denyDeletes`). The researcher names it in
   `craft.yaml`; `verdict`, `status` and `/craft-close` compare local history with it, and a mismatch holds
   the investigation.
+
+## The record
+
+CRAFT keeps no state file. The record is the committed files plus annotated tags, each with a JSON message:
+
+| Tag | Made by | Marks |
+| --- | --- | --- |
+| `craft/<inv>/problem-<n>` | `/craft-approve` | problem.md as approved; kill criteria are read here |
+| `craft/<inv>/<H>/review-<k>` | `craft review` | one referee round: cycle, round, blocking and advisory objections |
+| `craft/<inv>/<H>/reg-<n>` | `craft review` | a clean round; the criteria are read from this commit |
+| `craft/<inv>/verdict/<exp>/<crit>-<n>` | `craft verdict` | a filed verdict, with its run commit and the tag it was judged against |
+| `craft/<inv>/resolve-<n>` | `/craft-resolve` | the holds the researcher accepted, by name |
+| `craft/<inv>/closed` | `/craft-close` | the closing commit |
+
+Review rounds are `review/<H>/c<cycle>-round-<n>.json`. Evidence carries `"run": {"commit", "command"}`; a
+verdict needs a clean tree, evidence first committed after the registration (or problem approval, for a kill
+criterion), and a run commit between the two. A hold is a tag missing from HEAD's history, a tag deleted or
+moved against the remote, or a filed verdict or review round edited since its tag.
 
 ## Commands
 
