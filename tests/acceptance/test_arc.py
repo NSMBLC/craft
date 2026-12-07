@@ -328,25 +328,30 @@ def test_06_literature_used_vs_rejected(arc: Craft):
 
 
 @pytest.mark.checkpoint("2.4")
-def test_07_bare_priority_claim_flagged(arc: Craft):
-    arc.write(at("literature/map.md"), "No prior work addresses this regime.\n")
-    r = arc("validate")
-    assert r.code != 0 and "kim2024" in r.out and "map.md" in r.out
+def test_07_bare_priority_claim_is_the_agents_rule_and_the_referees_check(arc: Craft):
+    # a convention: the playbook forbids the bare assertion, and the referee judges novelty claims
+    assert 'Never write "no prior work addresses this"' in (arc.root / "CLAUDE.md").read_text()
+    from importlib import resources
+    referee = resources.files("craft.templates").joinpath("referee_round1.md").read_text()
+    assert "claims of novelty not backed by the named closest prior work" in referee
     arc.write(at("literature/map.md"), "kim2024 stops at 1e5 tokens; this investigation extends the protocol to 1e6+.\n")
-    r = arc("validate")
-    assert "map.md" not in r.out
+    assert arc("validate", "literature").code == 0
 
 
 # ---------------------------------------------------------------- Journey 3
 
-@pytest.mark.checkpoint("3.1", "3.2")
-def test_08_hypothesis_with_one_rival_is_incomplete_and_still_a_draft(arc: Craft):
-    p = arc.write(at("hypotheses/H1.md"), HYP_ONE_RIVAL)
+@pytest.mark.checkpoint("3.2")
+def test_08_hypothesis_without_rivals_is_incomplete_and_still_a_draft(arc: Craft):
+    p = arc.write(at("hypotheses/H1.md"), re.sub(r"rivals:\n(?:  .*\n)+", "", HYP_ONE_RIVAL))
     r = arc("validate", "H1")
-    assert r.code != 0 and "INCOMPLETE" in r.out and "rivals" in r.out and "at least two" in r.out
+    assert r.code != 0 and "INCOMPLETE" in r.out and "rivals" in r.out
     # review refuses an incomplete draft
     r = arc("review", "--hyp", "H1", env=fake(arc, "cycle1.json"))
     assert r.code != 0 and "not complete" in r.err
+    # one rival is structurally complete: whether it is enough is the referee's call (test_11)
+    arc.write(at("hypotheses/H1.md"), HYP_ONE_RIVAL)
+    r = arc("validate", "H1")
+    assert r.code == 0 and "rivals" not in r.out, r.out
     # a one-line idea is parked next to it; `craft validate` lists it as an idea without failing on it
     arc.write(at("hypotheses/H2.md"), H2_IDEA)
     r = arc("validate")
@@ -375,9 +380,9 @@ def test_09_evidence_refused_before_review(arc: Craft):
 def test_10_referee_sees_only_files(arc: Craft, monkeypatch):
     from craft.paths import InvestigationPaths
     from craft.referee import build_round1_prompt, _claude
-    arc.write(at("hypotheses/H1.md"), HYP_TWO_RIVALS)
     inv = InvestigationPaths(arc.root / "investigations" / INV)
     sys_p, user_p = build_round1_prompt(inv, "H1")
+    assert "fewer than two rival explanations" in sys_p
     assert "problem.md" in user_p and "hypotheses/H1.md" in user_p and "sources.yaml" in user_p and "kim2024" in user_p
     assert "the 2026 corpus snapshot, documents of 1e6 tokens" in user_p  # how the inputs are derived (9.19)
     assert H2_CLAIM not in user_p  # one hypothesis at a time
@@ -406,7 +411,7 @@ def test_10_referee_sees_only_files(arc: Craft, monkeypatch):
     assert out["no_blocking_objections"] is True
 
 
-@pytest.mark.checkpoint("4.2", "4.3")
+@pytest.mark.checkpoint("3.1", "4.2", "4.3")
 def test_11_round1_structured_blocking_objections_without_fixes(arc: Craft):
     # a referee that prescribes fixes is rejected (twice -> error)
     r = arc("review", env=fake(arc, "prescriptive.json"))
@@ -422,6 +427,7 @@ def test_11_round1_structured_blocking_objections_without_fixes(arc: Craft):
     o1 = next(o for o in data["objections"] if o["id"] == "O1")
     assert o1["severity"] == "blocking" and "tuning" in o1["statement"]
     assert o1["target"] == {"document": "hypothesis.md", "section": "criteria"}
+    assert "rival explanations include tuning asymmetry" in o1["adequate_answer"]  # the one-rival draft did not pass
     assert all({"id", "category", "severity", "target", "statement", "adequate_answer"} <= set(o) for o in data["objections"])
     from craft.artifacts.review import check_round1
     assert check_round1(data) == []

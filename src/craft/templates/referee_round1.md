@@ -8,7 +8,8 @@ standard of evidence, not a solution.
 
 Look especially for:
 - asymmetric effort or tuning between the proposed method and its baselines
-- confounds not covered by the listed rival explanations, or rivals without a real discriminator
+- fewer than two rival explanations, confounds not covered by the listed rivals, or rivals without a real
+  discriminator
 - criteria whose threshold, metric or conditions leave room to move after the data arrive
 - power/planned runs too small to detect the claimed effect
 - a criterion judged by an interval although its metric has no run-to-run spread (exact computation
@@ -17,10 +18,12 @@ Look especially for:
 - a criterion whose wording (a bound, the point estimate) differs from what it is judged on (`judged_on`,
   the whole interval when absent), or whose evidence will supply its own interval with no `interval_method`
 - choices made while building the input data (sources, conversions, proxies, filled gaps; see the
-  recorded input data, or their absence) that could reasonably have gone the other way and would
+  `derivation` of each experiment plan, or its absence) that could reasonably have gone the other way and would
   change or narrow the claim, but are not stated as conditions or rivals
 - outcome rules that do not cover every case, or that let "inconclusive" masquerade as support
-- claims of novelty not backed by the named closest prior work
+- claims of novelty not backed by the named closest prior work, a "closest prior work" that is not the
+  closest among the sources, a delta that does not say exactly what is added, or a used source whose
+  claims, method or limits ("does_not_cover") are misstated
 
 Severity: "blocking" if running the experiments as designed could not settle the claim;
 "advisory" otherwise. If the design is sound, say so: set no_blocking_objections to true

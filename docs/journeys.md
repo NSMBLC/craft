@@ -80,8 +80,8 @@ rule mapping every outcome to supported, refuted, or inconclusive; at least two 
 explanations, each paired with the design feature that will discriminate it; what the
 evidence should look like if the claim is true — and if it is false; and a power check
 showing the planned runs can actually detect the effect claimed. When the agent's first
-draft has only one rival explanation, CRAFT marks it incomplete and review refuses it, so it
-never reaches the referee, let alone registration. ✓3.1
+draft has only one rival explanation, the referee raises it as blocking rather than letting
+the draft register (a draft with no rivals at all never reaches review). ✓3.1
 
 The document is a draft — editable, explicitly not yet binding — until review registers it. ✓3.2
 

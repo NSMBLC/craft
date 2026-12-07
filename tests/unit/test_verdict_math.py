@@ -17,7 +17,7 @@ def test_labels():
 
 
 def test_extract_values_ci():
-    d = {"metric": "g", "values": [1.38, 1.42, 1.40, 1.41, 1.39], "seeds": [1, 2, 3, 4, 5], "data_id": "ds"}
+    d = {"metric": "g", "values": [1.38, 1.42, 1.40, 1.41, 1.39], "seeds": [1, 2, 3, 4, 5]}
     r = extract(d, "g")
     assert abs(r.point - 1.40) < 1e-9 and r.ci_low < 1.40 < r.ci_high and r.n == 5
 
@@ -29,16 +29,16 @@ def test_extract_requires_uncertainty():
 
 
 def test_extract_nested_metrics():
-    d = {"metrics": {"a": {"value": 2.0, "ci": [1.9, 2.1]}}, "seeds": [7], "data_id": "x"}
+    d = {"metrics": {"a": {"value": 2.0, "ci": [1.9, 2.1]}}, "seeds": [7]}
     r = extract(d, "a")
-    assert r.seeds == [7] and r.data_id == "x"
+    assert r.seeds == [7]
 
 
 def test_extract_flat_shape():
     d = {"pilot_cv_total_time": 1.3086, "pilot_cv_total_time_ci95": [1.1, 1.5], "other": 3}
     r = extract(d, "pilot_cv_total_time")
     assert abs(r.point - 1.3086) < 1e-9 and r.ci_low == 1.1 and r.ci_high == 1.5 and r.seeds is None
-    r2 = extract({"m_values": [1.0, 1.2, 1.1], "seeds": [1, 2, 3], "data_id": "d"}, "m")
+    r2 = extract({"m_values": [1.0, 1.2, 1.1], "seeds": [1, 2, 3]}, "m")
     assert r2.n == 3 and r2.seeds == [1, 2, 3]
     with pytest.raises(CraftError):
         extract({"pilot_cv_total_time": 1.3}, "pilot_cv_total_time")  # no uncertainty

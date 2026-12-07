@@ -20,7 +20,7 @@ from . import record as rc
 from .artifacts import review as rv
 from .artifacts.closure import validate_closure
 from .artifacts.hypothesis import DESIGN_FIELDS, criteria_table, is_idea, validate_hypothesis
-from .artifacts.literature import lint_priority_claims, validate_literature
+from .artifacts.literature import validate_literature
 from .artifacts.plan import validate_plan
 from .artifacts.problem import kill_criteria, validate_problem
 from .artifacts.verdict import extract, kill_judged_on, kill_met, label_for, load_evidence, missing_fields, render_verdict
@@ -445,12 +445,6 @@ def validate(artifact: str = typer.Argument("all", help="problem | literature | 
                 echo(f"  [warning] {inv.rel(doc)}: derived_from names {ref}, which is "
                      + ("no file in the investigation or the programme" if registry.is_path_ref(ref)
                         else "no hypothesis in the programme"))
-    if artifact == "all":
-        for doc in [inv.problem, inv.lit_map] + [inv.hypothesis(h) for h in hyp_ids]:
-            if doc.exists():
-                for prob in lint_priority_claims(doc, inv.sources):
-                    echo(f"  [error] {inv.rel(doc)}: {prob}")
-                    ok = False
     if not ok:
         raise typer.Exit(code=1)
 
@@ -772,7 +766,7 @@ def verdict(experiment: str,
     data = load_evidence(ev)
     name = metric or crit["metric"]
     det = crit.get("deterministic") or None
-    problems = missing_fields(data, name, seed, None, det, crit.get("interval_method"))
+    problems = missing_fields(data, name, seed, det, crit.get("interval_method"))
     if problems:
         raise CraftError(f"{inv.rel(ev)} cannot back a verdict yet. Everything missing:\n  - " + "\n  - ".join(problems))
     run = _run_record(prog, data, base, first, what, inv.rel(ev))
@@ -983,7 +977,7 @@ def _dry_run(r: rc.InvRecord, criterion: str, evidence: Path, metric: Optional[s
     data = load_evidence(ev)
     name = metric or crit["metric"]
     det = crit.get("deterministic") or None
-    problems = missing_fields(data, name, seed, None, det, crit.get("interval_method"))
+    problems = missing_fields(data, name, seed, det, crit.get("interval_method"))
     if problems:
         echo(f"DRY RUN — {evidence} would NOT be accepted for {label}. Everything missing:")
         for p in problems:

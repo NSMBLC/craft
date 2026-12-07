@@ -37,7 +37,7 @@ Statuses are derived: read them on the board (`craft status`), which ends with a
    question is dead ("the baseline cannot be reproduced within 2%"), never success. Run
    `craft validate problem`, then ask the researcher to type `/craft-approve`.
 2. **Literature**, any time: write each source in `literature/sources.yaml` as used (read in full),
-   abstract-only or rejected, with a reason; name the closest prior work and the delta in `map.md`.
+   abstract-only or rejected, with a reason; name `closest_prior_work` and the `delta` there.
    The referee reads both with the design.
 3. **Hypotheses.** Park ideas; flesh out the one the researcher picks; report `craft validate H<n>` honestly.
 4. **Review.** `craft review` sends every complete draft to an independent referee. Answer each
