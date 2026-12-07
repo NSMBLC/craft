@@ -228,3 +228,15 @@ def test_inline_python_traces_writes_through_functions():
     assert write_targets(code) == ["notes/in.md"]
     code = "import os\nos.remove(os.environ.get('X', 'archive/inv-1/x.md'))\n"
     assert "archive/inv-1/x.md" in write_targets(code)
+
+
+def test_bash_screen_explains_an_unresolvable_cd(tmp_path):
+    # a scratch copy reached through a variable cannot be told apart from the programme; the refusal says so (#65)
+    root = tmp_path.resolve()
+    (root / "craft.yaml").write_text("version: 1\n")
+    prog = Programme(root)
+    d = decide_bash(prog, 'S=$(mktemp -d); cp -r . "$S"; cd "$S" && rm craft.yaml', root)
+    assert not d.allow and "changes directory to `\"$S\"`, which CRAFT cannot resolve" in d.reason, d.reason
+    assert "is the legitimate path, not a way around the rule" in d.reason
+    assert decide_bash(prog, f"cp -r . {tmp_path.parent}/scratch && cd {tmp_path.parent}/scratch && rm craft.yaml", root).allow
+    assert not decide_bash(prog, "rm craft.yaml", root).allow and "cannot resolve" not in decide_bash(prog, "rm craft.yaml", root).reason

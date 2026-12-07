@@ -14,6 +14,8 @@ upgrading, run `craft init` at the root of each programme; it reports the versio
   other work (#63).
 - Fractions and dates in `derived_from` ("6/6 solves hit maxiter", "25/10/2026") are no longer warned about
   as missing files (#66).
+- A shell command refused because it moves into a directory through a variable (`cd "$S"`) now says that
+  CRAFT cannot resolve it and that a literal path is the legitimate rephrase; `cd ~/...` is resolved (#65).
 
 ## 0.4.0 — 2026-12-04
 

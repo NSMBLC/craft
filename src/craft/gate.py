@@ -394,6 +394,8 @@ def _write_candidates(command: str, base: Path) -> list[tuple[str, Path]]:
                 opaque = True
         elif prog_name == "cd":
             target = words[1] if len(words) > 1 else ""
+            if target.startswith("~"):
+                target = str(Path(target).expanduser())
             if target and not target.startswith(("-", "$", "~")):
                 base = Path(target) if Path(target).is_absolute() else base / target
         elif prog_name in _COPY_PROGRAMS:
@@ -410,6 +412,10 @@ def _write_candidates(command: str, base: Path) -> list[tuple[str, Path]]:
     if opaque:
         out += [(t, base) for t in tokens if t not in _SEPARATORS and t not in bodies]
     return [(t, b) for t, b in out if t]
+
+
+# a `cd` whose target is a variable or command substitution: the gate cannot know where it leads (#65)
+_UNRESOLVED_CD_RE = re.compile(r"(?:^|[;&|\n(]\s*)cd\s+(['\"]?\$[^\s;&|]*)")
 
 
 def decide_bash(prog: Programme, command: str, cwd: Path | None = None) -> Decision:
@@ -446,9 +452,14 @@ def decide_bash(prog: Programme, command: str, cwd: Path | None = None) -> Decis
         seen.add(key)
         d = decide_write(prog, p)
         if not d.allow:
+            unresolved = _UNRESOLVED_CD_RE.search(command)
+            where = (f" It changes directory to `{unresolved.group(1)}`, which CRAFT cannot resolve, so its paths were "
+                     "checked against the programme; with a literal directory (e.g. `cd /tmp/scratch`) they are checked "
+                     "where they really are." if unresolved else "")
             return Decision.deny(
                 f"(shell) {d.reason} [the command looked like a write because of `{mutation.group(0)}` and "
-                f"mentions `{tok}`; if it does not write that file, rephrase the command]",
+                f"mentions `{tok}`.{where} If it does not write that file, rephrasing it so the files it writes are "
+                "named literally is the legitimate path, not a way around the rule]",
                 d.checkpoint,
             )
     return Decision.ok()
