@@ -20,7 +20,7 @@ from .paths import ARCHIVE_DIR, MEMORY_DIR, PROGRAMME_MARKER, Programme
 # The verb must be the subcommand (`craft approve`, `uv run craft close`, `python -m craft.cli resolve`),
 # not a word in a quoted note. The CLI also refuses these inside an agent tool call (human.require_human).
 HUMAN_ONLY_RE = re.compile(
-    r"\bcraft(?:\.cli)?['\"]?\s+['\"]?(approve|close|resolve|correct|hook)\b"
+    r"\bcraft(?:\.cli)?['\"]?\s+['\"]?(approve|close|resolve|correct|hook|migrate)\b"
     r"|\bCRAFT_ALLOW_NON_TTY\b|\bCRAFT_HUMAN\b"
     r"|\buser-prompt-submit\b|\bhooks\.py\b|\bcraft\.hooks\b|\bcraft\.decisions\b|\bdecisions\.py\b"
 )
@@ -79,9 +79,10 @@ def decide_bash(prog: Programme, command: str, cwd: Path | None = None) -> Decis
     m = HUMAN_ONLY_RE.search(command)
     if m:
         verb = m.group(1) or "that"
+        how = ("run `craft migrate` in their own terminal" if verb == "migrate" else f"type `/craft-{verb}`")
         return Decision.deny(
-            f"`craft {verb}` is the researcher's decision. Tell the researcher what is waiting and that they type "
-            f"`/craft-{verb}` themselves; never run it, or CRAFT's hook machinery, yourself.", "1.6")
+            f"`craft {verb}` is the researcher's decision. Tell the researcher what is waiting and that they {how} "
+            "themselves; never run it, or CRAFT's hook machinery, yourself.", "1.6")
     for line in re.split(r"[;&|\n]+", command):
         if TAG_WRITE_RE.search(line) and not _TAG_LIST.search(line):
             return Decision.deny(

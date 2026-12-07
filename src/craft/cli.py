@@ -1115,6 +1115,16 @@ def close(note: str = typer.Option("", "--note")) -> None:
 
 
 @app.command()
+def migrate() -> None:
+    """Bring the investigation opened under CRAFT 0.5 onto the git record (once; the researcher runs it)."""
+    require_human("migrate")
+    from . import migrate as mig
+
+    prog = _prog()
+    echo(mig.migrate(prog, "terminal"))
+
+
+@app.command()
 def resolve(note: str = typer.Option(..., "--note")) -> None:
     """RESEARCHER ONLY. Accept what put the investigation on hold, after looking at what happened."""
     require_human("resolve")

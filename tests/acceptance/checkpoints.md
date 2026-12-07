@@ -12,9 +12,9 @@
 | 2.1 | test_06_literature_used_vs_rejected |
 | 2.2 | test_06_literature_used_vs_rejected |
 | 2.3 | test_06_literature_used_vs_rejected |
-| 2.4 | test_07_bare_priority_claim_flagged |
-| 3.1 | test_08_hypothesis_with_one_rival_is_incomplete_and_still_a_draft |
-| 3.2 | test_08_hypothesis_with_one_rival_is_incomplete_and_still_a_draft |
+| 2.4 | test_07_bare_priority_claim_is_the_agents_rule_and_the_referees_check |
+| 3.1 | test_11_round1_structured_blocking_objections_without_fixes |
+| 3.2 | test_08_hypothesis_without_rivals_is_incomplete_and_still_a_draft |
 | 4.1 | test_10_referee_sees_only_files |
 | 4.2 | test_11_round1_structured_blocking_objections_without_fixes, test_a_blocking_flaw_is_named_in_sibling_hypotheses, test_real_referee_finds_planted_tuning_asymmetry, test_real_referee_names_the_same_flaw_in_a_sibling |
 | 4.3 | test_11_round1_structured_blocking_objections_without_fixes |

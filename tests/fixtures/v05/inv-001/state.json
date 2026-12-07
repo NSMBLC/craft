@@ -1,0 +1,186 @@
+{
+  "schema_version": 2,
+  "id": "inv-001",
+  "topic": "does method A's accuracy advantage hold on larger inputs",
+  "created": "2026-12-07T05:57:23+00:00",
+  "phase": "open",
+  "tainted": false,
+  "taint_reasons": [],
+  "acknowledgements": [],
+  "approvals": [
+    {
+      "what": "problem",
+      "when": "2026-12-07T05:57:23+00:00",
+      "sha256": "d78589ac6023992feea0a73bff31246aa9aa134fd3769fc7dc740695fd2c89af",
+      "note": ""
+    }
+  ],
+  "problem_sha256": "d78589ac6023992feea0a73bff31246aa9aa134fd3769fc7dc740695fd2c89af",
+  "hypotheses": {
+    "H1": {
+      "rounds": [
+        {
+          "n": 1,
+          "when": "2026-12-07T05:57:23+00:00",
+          "backend": "fake",
+          "hypothesis_sha256": "8ad2eb00b1f43c4b1a81bc81f1175ccaaa94c616057f110ffb671d09ee3c0345",
+          "objections": [
+            {
+              "id": "A1",
+              "category": "scope",
+              "severity": "advisory",
+              "target": {
+                "document": "problem.md",
+                "section": "cost_of_not_answering"
+              },
+              "statement": "The cost is stated as a delay rather than a decision.",
+              "adequate_answer": "A decision the reader would take differently."
+            },
+            {
+              "id": "A2",
+              "category": "reproducibility",
+              "severity": "advisory",
+              "target": {
+                "document": "hypothesis.md",
+                "section": "criteria"
+              },
+              "statement": "Seeds are named but the data snapshot identifier is not fixed in the conditions.",
+              "adequate_answer": "A data snapshot identifier in the conditions."
+            }
+          ],
+          "judgements": [],
+          "blocking_open": [],
+          "advisory": [
+            "A1",
+            "A2"
+          ],
+          "responses": {}
+        }
+      ],
+      "exhausted": false,
+      "cycles": [],
+      "registered_at": "2026-12-07T05:57:23+00:00",
+      "registered_sha256": "8ad2eb00b1f43c4b1a81bc81f1175ccaaa94c616057f110ffb671d09ee3c0345",
+      "registrations": [
+        {
+          "when": "2026-12-07T05:57:23+00:00",
+          "sha256": "8ad2eb00b1f43c4b1a81bc81f1175ccaaa94c616057f110ffb671d09ee3c0345",
+          "cycle": 1,
+          "round": 1
+        }
+      ]
+    },
+    "H2": {
+      "rounds": [
+        {
+          "n": 1,
+          "when": "2026-12-07T05:57:24+00:00",
+          "backend": "fake",
+          "hypothesis_sha256": "b0fd3b97be5268ebe2784d5ce9d48462fc27084f648895c0348181b4e72b12f3",
+          "objections": [
+            {
+              "id": "O1",
+              "category": "design",
+              "severity": "blocking",
+              "target": {
+                "document": "hypothesis.md",
+                "section": "criteria"
+              },
+              "statement": "The proposed method's hyperparameters are tuned on a 40-trial budget while the baseline is run at defaults; the criterion C1 conditions do not equalise tuning effort, so any advantage is confounded with tuning attention.",
+              "adequate_answer": "The conditions of every criterion state an equal tuning budget for method and baseline, and the rival explanations include tuning asymmetry with a discriminator that the design actually implements."
+            },
+            {
+              "id": "O2",
+              "category": "statistics",
+              "severity": "blocking",
+              "target": {
+                "document": "hypothesis.md",
+                "section": "power"
+              },
+              "statement": "The power section asserts detectability of a 1.5 effect with 5 runs without a variance estimate; nothing shows 5 runs suffice.",
+              "adequate_answer": "A variance estimate from pilot data or literature and a computation showing the planned runs detect the claimed effect at the stated confidence."
+            },
+            {
+              "id": "A1",
+              "category": "scope",
+              "severity": "advisory",
+              "target": {
+                "document": "problem.md",
+                "section": "so_that"
+              },
+              "statement": "The named reader is plausible but the cost of not answering is stated in months rather than in a decision the reader would take.",
+              "adequate_answer": "A decision the reader would take differently."
+            }
+          ],
+          "judgements": [],
+          "blocking_open": [
+            "O1",
+            "O2"
+          ],
+          "advisory": [
+            "A1"
+          ],
+          "responses": {}
+        }
+      ],
+      "exhausted": false,
+      "cycles": [],
+      "registered_at": null,
+      "registered_sha256": null,
+      "registrations": []
+    }
+  },
+  "env": {
+    "version": 1,
+    "lock_sha256": "aa7caf4f90248898255a479a47da4743f318749b6dd589fa069ead3f730760fd",
+    "history": [
+      {
+        "version": 1,
+        "when": "2026-12-07T05:57:23+00:00",
+        "sha256": "aa7caf4f90248898255a479a47da4743f318749b6dd589fa069ead3f730760fd",
+        "note": "initial lock"
+      }
+    ],
+    "pending_proposal": null
+  },
+  "verdicts": [
+    {
+      "experiment": "exp1",
+      "criterion": "H1:C1",
+      "label": "supported",
+      "file": "experiments/exp1/verdict-H1-C1.md",
+      "when": "2026-12-07T05:57:24+00:00",
+      "post_hoc": false,
+      "limitations": []
+    }
+  ],
+  "kill": {
+    "triggered": false,
+    "criterion": null,
+    "when": null,
+    "evidence": null,
+    "observed": null
+  },
+  "attention": [
+    {
+      "when": "2026-12-07T05:57:23+00:00",
+      "kind": "approve-problem",
+      "subject": "problem.md",
+      "note": "[via typed prompt]"
+    }
+  ],
+  "records": {
+    "review/H1/round-1.json": "32cd35e1f3ab21c6314f39653595f287ce7cb0aef7f8080261a1a4c231cbd818",
+    "review/H1/round-1.prompt.md": "961bcf6199a5f3d0e32482058650a474e710e0117a06ed75869a89e236c6ed0c",
+    "review/H1/round-1.hypothesis.md": "8ad2eb00b1f43c4b1a81bc81f1175ccaaa94c616057f110ffb671d09ee3c0345",
+    "review/H1/registered.md": "8ad2eb00b1f43c4b1a81bc81f1175ccaaa94c616057f110ffb671d09ee3c0345",
+    "experiments/exp1/verdict-H1-C1.md": "3949c7c857c30732dc749d1f38ddd3b3ce423eab1ccddc3d1b589f210ace9637",
+    "experiments/exp1/evidence/c1.json": "5a5411e14a63da106f490dd65a79ed61ef6a379677e46658685fbcaa3698d871",
+    "review/H2/round-1.json": "10710f13497d37c986dd38bc05213ef58c16a76472ad193f456e415d64c54659",
+    "review/H2/round-1.prompt.md": "e1a8e108dfa1eb65e5b7c1c487e7a0c8aca0f5a1b322d21c7b9ceb4ea87ea227",
+    "review/H2/round-1.hypothesis.md": "b0fd3b97be5268ebe2784d5ce9d48462fc27084f648895c0348181b4e72b12f3"
+  },
+  "data": {},
+  "closed_at": null,
+  "closure_summary": null
+}

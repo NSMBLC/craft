@@ -68,7 +68,10 @@ moved against the remote, or a filed verdict or review round edited since its ta
 Agent: `init`, `recall`, `new` (refuses while another investigation is open), `validate`, `review`,
 `verdict` (with `--dry-run`; kill criteria are judged here too). Both: `status`, `explain`. Researcher,
 typed as slash commands: `/craft-approve`, `/craft-close`, `/craft-correct`, `/craft-resolve`. No command
-takes `--inv`.
+takes `--inv`. Once, in the researcher's terminal: `craft migrate` moves an investigation opened under 0.5 onto
+the git record (approval and registration tags from `state.json`, review rounds renamed, verdicts tagged, the
+0.5 environment versions kept on a `craft/<inv>/migrated` tag); a problem statement changed since approval, or
+a registered snapshot that no longer matches, is not vouched for.
 
 Removed: `lock`, `data add|list`, `propose`, `/craft-reject`, package approvals (git holds lock files and
 data; lock changes are disclosed; a dataset's derivation is a field of the plan), `renumber` (`git mv` plus
