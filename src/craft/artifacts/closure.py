@@ -116,9 +116,11 @@ def close_investigation(prog: Programme, inv: InvestigationPaths, state: Investi
             put("exploratory", "X", {"summary": f"exploratory experiment {e.name}: {e.description or '(no description)'}",
                                      **src, "files": [f"{arch}/{f}" for f in e.explored],
                                      "context": "completed exploratory work; it can inform designs but never backs a criterion"})
-        elif e.status in ("planned", "run") and e.description:
+        elif e.status in ("planned", "started", "run") and e.description:
             if e.status == "planned":
                 what = "planned but never run"
+            elif e.status == "started":
+                what = f"started but never finished ({e.outputs} output file(s), last written {e.last_output}; no evidence)"
             elif e.verdicts:
                 what = f"run; judged {', '.join(e.verdicts)}; no verdict for {', '.join(t for t in e.tests if t not in e.verdicts)}"
             else:

@@ -1010,6 +1010,42 @@ def test_a_blocking_flaw_is_named_in_sibling_hypotheses(programme: Craft):
     assert "a later referee found the same construction blocking: H2:O1 names H1 C1" in c("status").out
 
 
+def test_status_notes_record_files_git_has_not_committed(programme: Craft):
+    import subprocess
+
+    c = programme
+    inv = open_inv(c)
+    assert "Git:" not in c("status").out  # not a git repository: nothing to say
+    git = lambda *a: subprocess.run(["git", "-C", str(c.root), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                    capture_output=True, text=True, check=True)
+    git("init", "-q")
+    out = c("status").out
+    assert "Git: " in out and "of the record" in out and "are not committed" in out, out
+    git("add", "-A")
+    assert "are not committed" in c("status").out  # staged is not committed
+    git("commit", "-qm", "record")
+    assert "Git:" not in c("status").out
+    c.write(f"investigations/{inv}/notes.md", "scratch notes are not part of the record")
+    assert "Git:" not in c("status").out
+
+
+def test_a_partly_run_experiment_shows_as_started_with_its_last_output(programme: Craft):
+    c = programme
+    inv = open_inv(c)
+    plan(c, inv, "pilot", "description: DE solves feeding K1\ntests: [H1:C1]")
+    assert board(c)["experiments"]["pilot"]["status"] == "planned"
+    c.write(f"investigations/{inv}/experiments/pilot/exploratory/solve-001.json", "{}")
+    c.write(f"investigations/{inv}/experiments/pilot/checkpoints/state-6.pkl", "x")
+    e = board(c)["experiments"]["pilot"]
+    assert e["status"] == "started" and e["outputs"] == 2 and e["last_output"], e
+    out = c("status").out
+    assert "pilot" in out and "started" in out and f"2 output file(s), last written {e['last_output']}" in out, out
+    out = close(c)
+    assert "experiments not finished: pilot" in out
+    q = next(q["question"] for q in memory(c, "open") if "pilot" in q["question"])
+    assert "started but never finished (2 output file(s)" in q, q
+
+
 @pytest.mark.checkpoint("9.9")
 def test_several_packages_or_an_interpreter_change_are_one_decision(programme: Craft):
     c = programme

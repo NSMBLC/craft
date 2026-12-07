@@ -7,6 +7,11 @@ upgrading, run `craft init` at the root of each programme; it reports the versio
 
 ## Unreleased
 
+- `craft status` notes, in a programme under git, how many files of the record (state, evidence, verdicts,
+  reviews, memory, archive) are not committed and when the oldest was written. A nudge, never a block (#67).
+- An experiment with output on disk (checkpoints, pilot or exploratory files) but no evidence yet shows as
+  `started`, not `planned`, and the board shows how many files it wrote and when it last wrote; closure routes
+  it as started but never finished (#7).
 - `craft propose package numpy scipy pandas --reason ...` proposes several packages as one decision, and
   `craft propose python <version> --reason ...` proposes an interpreter change; both halt verdicts until the
   researcher decides, and the approval records every package or the interpreter in the environment history (#3).
