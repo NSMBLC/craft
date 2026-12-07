@@ -5,6 +5,11 @@ changes behaviour (a command, flag or field, a new refusal or warning, a change 
 patch only fixes behaviour back to what was intended. Breaking changes are marked **Breaking**. After
 upgrading, run `craft init` at the root of each programme; it reports the version it refreshed from.
 
+## Unreleased
+
+- A shell command refused because it moves into a directory through a variable (`cd "$S"`) now says that
+  CRAFT cannot resolve it and that a literal path is the legitimate rephrase; `cd ~/...` is resolved (#65).
+
 ## 0.4.0 — 2026-12-04
 
 An edited registered hypothesis is re-reviewed only when named, the referee names a blocking flaw wherever it
