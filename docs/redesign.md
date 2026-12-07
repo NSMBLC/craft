@@ -131,7 +131,7 @@ is not rebuilt without a field report.
 | 7.1 | Closure routes outcomes to memory and the investigation to the archive | Keep | Unchanged, plus a closing commit |
 | 7.2 | `explain` walks claim to criterion to observed to files, every link resolving | Keep | Links resolve through git |
 | 7.3 | Memory survives every session | Keep | Unchanged |
-| 7.4 | The researcher's moments are approving questions, approving designs, judging claims | Keep | Unchanged |
+| 7.4 | The researcher's moments are approving questions, approving designs, judging claims | Keep | Narrower: her typed decisions are approve, close, resolve and correct; the referee registers designs and the gate labels results |
 | 8.1 | Hypotheses are reviewed, registered and tested independently | Keep | Unchanged |
 | 8.2 | Follow-ups say where they came from | Convention | `derived_from`, with a validator warning |
 | 8.3 | Ideas, unrun experiments and parked questions reach open questions at closure | Keep | Unchanged |
@@ -139,8 +139,8 @@ is not rebuilt without a field report.
 | 8.5 | Results produced before a hypothesis existed cannot back it | Gate | Commit ancestry |
 | 8.6 | The board shows every hypothesis, experiment, open question and whose turn it is | Keep | Simplified statuses |
 | 8.7 | On a fresh clone, verification passes and still catches a hand-edited verdict | Gate | `status` checks verdict commits against history and the protected remote |
-| 9.1 | Exploratory work that ran is recorded as run | Convention | Exploratory work that ran is listed in the closure notes |
-| 9.2 | Parked questions marked answered close as answered | Convention | `answered:` on the bullet |
+| 9.1 | Exploratory work that ran is recorded as run | Convention | Shown as run on the board; at closure it stays in the archive and the closure notes say what it chose |
+| 9.2 | Parked questions marked answered close as answered | Convention | `answered:` on the bullet; the board shows it, closure leaves it out of open questions (no answered memory kind) |
 | 9.3 | A limitation travels with its verdict | Convention | A limitations file next to the verdict; `limitation` command goes |
 | 9.4 | Only the researcher records corrections to memory | Keep | Prevent: researcher-only command |
 | 9.5 | Kill-pilot evidence does not block re-registering a hypothesis | Gate | Simpler: re-registration is a new tag; older evidence just cannot back it |

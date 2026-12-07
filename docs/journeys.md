@@ -80,8 +80,8 @@ rule mapping every outcome to supported, refuted, or inconclusive; at least two 
 explanations, each paired with the design feature that will discriminate it; what the
 evidence should look like if the claim is true — and if it is false; and a power check
 showing the planned runs can actually detect the effect claimed. When the agent's first
-draft has only one rival explanation, the referee raises it as blocking rather than letting
-the draft register. ✓3.1
+draft has only one rival explanation, CRAFT marks it incomplete and review refuses it, so it
+never reaches the referee, let alone registration. ✓3.1
 
 The document is a draft — editable, explicitly not yet binding — until review registers it. ✓3.2
 
@@ -190,8 +190,10 @@ Journey 1, now proven to survive the death of every session that created the kno
 ✓7.3
 
 Elena also notices what she *hasn't* done all quarter: bookkeeping. Her recorded
-interactions with the system reduce to short readings at three kinds of moments —
-approving questions, approving designs, judging claims. ✓7.4
+interactions with the system reduce to a few typed decisions: approving the question,
+closing the investigation, and, rarely, resolving a hold or correcting memory. The referee
+registered the designs and the verdicts' arithmetic labelled the results; she read both, but
+nothing waited on her for them. ✓7.4
 
 ---
 
@@ -232,10 +234,10 @@ hand-edited verdict. ✓8.7
 
 Elena's programme is a season old, and what it holds is only useful if it is true. An exploratory
 sweep that chose the circuit for everything after it shows as run on the board, and when the
-investigation closes it is recorded as completed exploratory work, not as a thread nobody followed. ✓9.1
-A question she parked in `questions.md` was answered by a verdict an hour later; she adds
-`answered:` and the verdict file to its bullet, and closure records it as answered, with that pointer,
-instead of leaving it open forever. ✓9.2
+investigation closes it is not mistaken for a thread nobody followed: it stays in the archive and the
+closure notes say what it chose. ✓9.1 A question she parked in `questions.md` was answered by a verdict
+an hour later; she adds `answered:` and the verdict file to its bullet, the board lists it as answered
+with that pointer, and closure does not carry it into the open questions. ✓9.2
 
 A week after a supported verdict, an exploratory check shows the simulation computed one component
 exactly, which hardware cannot. The verdict is right for what it tested and does not change, but a
@@ -296,7 +298,7 @@ determines them: the commit of the generator code and the environment, and the s
 evidence may use only those seeds. An input the runner fetches just before use is committed by the run
 right after fetching, and evidence committed before it cannot cite it. ✓9.23
 
-With two investigations open, "H1" means two things, so every hypothesis is also `<investigation>/H<n>`:
+Across a programme's investigations, open and archived, "H1" means many things, so every hypothesis is also `<investigation>/H<n>`:
 commands, plans and links accept it, memory records it, and `craft explain inv-001/H1` walks every
 memory entry about that hypothesis; a link naming no hypothesis is flagged. A parked idea can be
 renumbered by renaming its file (`git mv`) and its references; validation flags any reference left
