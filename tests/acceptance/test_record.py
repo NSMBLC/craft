@@ -506,7 +506,7 @@ def test_abandoned_or_deferred_hypotheses_are_not_pending_work(programme: Craft)
     assert board(c)["next"]["who"] == "agent"
     plan(c, inv, "noisy", "description: long noisy simulation\ntests: [H1]\nabandoned: a noise-free gate made it irrelevant")
     b = board(c)
-    assert b["next"]["command"] == "/craft-close" and "not being tested" in b["next"]["why"]
+    assert b["next"]["command"] == "say what to pursue next, or /craft-close" and "not being tested" in b["next"]["why"]
     assert b["hypotheses"]["H1"]["not_tested"].startswith("experiments abandoned: noisy")
     out = c("status").out
     assert "registered (not being tested)" in out and "closes as an open question unless a new experiment is planned" in out
@@ -517,7 +517,7 @@ def test_abandoned_or_deferred_hypotheses_are_not_pending_work(programme: Craft)
     h.write_text(h.read_text().replace("claim:", "deferred: QPU time reserved for November\nclaim:", 1))
     b = board(c)
     assert b["hypotheses"]["H1"]["status"] == "registered" and b["hypotheses"]["H1"]["not_tested"] == "deferred: QPU time reserved for November"
-    assert b["next"]["command"] == "/craft-close" and "edited since registration" not in c("status").out
+    assert b["next"]["command"] == "say what to pursue next, or /craft-close" and "edited since registration" not in c("status").out
     close(c)
     q = next(x for x in memory(c, "open") if x["question"].startswith("untested inv-001/H1"))
     assert "not tested by decision (deferred: QPU time reserved for November)" in q["context"]
@@ -606,6 +606,13 @@ def test_an_investigation_with_nothing_registered_says_so(programme: Craft):
     typed(c, "/craft-approve --inv inv-p")
     why = board(c, "inv-p")["next"]["why"]
     assert why.startswith("no hypothesis is registered yet") and "every registered hypothesis" not in why
+    nxt = board(c, "inv-p")["next"]
+    assert nxt["who"] == "researcher" and nxt["command"] == "say what to pursue next, or /craft-close"
+    # a draft the agent started is the agent's to finish, not a reason to wait on the researcher (#60)
+    c.write("investigations/inv-p/hypotheses/H1.md", "---\nclaim: drawdowns shrink under the new rule\nwarrant: x\n---\n")
+    nxt = board(c, "inv-p")["next"]
+    assert nxt["who"] == "agent" and nxt["command"] == "craft validate H1" and "started but not complete" in nxt["why"], nxt
+    assert "Waiting on the agent: craft validate H1" in c("status").out
 
 
 @pytest.mark.checkpoint("9.18")
@@ -854,6 +861,10 @@ def test_hypotheses_have_programme_wide_identity_and_can_be_renumbered(programme
     out = c("validate", "--inv", inv).out
     assert "names hypotheses/" not in out and "names experiments/" not in out, out
     assert "derived_from names notes/missing.md, which is no file in the investigation or the programme" in out, out
+    # fractions and dates in prose are not paths (#66)
+    c.write(f"{h}/H6.md", "---\nclaim: another follow-up\nderived_from: 6/6 solves hit maxiter on 25/10/2026 in run 1.5/2\n---\n")
+    out = c("validate", "--inv", inv).out
+    assert "names 6/6" not in out and "names 25/10" not in out and "names 1.5/2" not in out, out
     r = c("validate", "inv-001/H1", "--inv", "inv-002")
     assert r.code != 0 and "is a hypothesis of inv-001" in r.err
     r = c("renumber", "H1", "H5", "--inv", inv)
