@@ -459,6 +459,10 @@ def problem_changed(inv: InvestigationPaths, state: InvestigationState) -> bool:
     return bool(state.problem_sha256) and inv.problem.exists() and sha256_file(inv.problem) != state.problem_sha256
 
 
+# the researcher's turn when the choice is open: closing is one answer, not the recommended one (#60)
+CHOOSE_OR_CLOSE = "say what to pursue next, or /craft-close"
+
+
 def next_action(inv: InvestigationPaths, state: InvestigationState) -> tuple[str, str, str]:
     """(who, command, sentence): whose turn it is, the exact command they type, and why.
 
@@ -520,19 +524,21 @@ def next_action(inv: InvestigationPaths, state: InvestigationState) -> tuple[str
     if not hyps:
         return ("agent", "write hypotheses/H1.md",
                 "no hypotheses yet: draft one (or several, or park one-line ideas) in hypotheses/")
-    drafts = [h.id for h in hyps if h.status == "draft"]
+    # a draft the agent started is the agent's to finish; complete ones were sent to review above (#60)
+    started = [h.id for h in hyps if h.status == "draft" and not h.idea and h.claim]  # not the empty template
+    if started:
+        return ("agent", f"craft validate {started[0]}",
+                f"draft(s) {', '.join(started)} are started but not complete; finish them (`craft validate <H>` lists "
+                "what is missing), then `craft review`")
+    ideas = [h.id for h in hyps if h.status == "draft"]
     if not any(h.rec.registered_sha256 for h in hyps):
-        ideas = [h.id for h in hyps if h.status == "draft" and h.idea]
-        started = [h.id for h in hyps if h.status == "draft" and not h.idea]
-        what = "; ".join(x for x in [f"drafts in progress: {', '.join(started)}" if started else "",
-                                     f"ideas parked: {', '.join(ideas)}" if ideas else ""] if x)
-        return ("researcher", "/craft-close",
-                "no hypothesis is registered yet" + (f" ({what})" if what else "") + ". The researcher picks one for the "
-                "agent to complete and send to review, or closes the investigation")
-    tail = f"; draft ideas parked: {', '.join(drafts)}" if drafts else ""
+        return ("researcher", CHOOSE_OR_CLOSE,
+                "no hypothesis is registered yet" + (f" (ideas parked: {', '.join(ideas)})" if ideas else "") + ". The "
+                "researcher picks one for the agent to complete and send to review, or closes the investigation")
+    tail = f"; ideas parked: {', '.join(ideas)}" if ideas else ""
     if parked:
         tail += "; not being tested (each closes as an open question): " + "; ".join(f"{k} ({v})" for k, v in parked.items())
-    return ("researcher", "/craft-close",
+    return ("researcher", CHOOSE_OR_CLOSE,
             "every registered hypothesis being tested has its verdicts" + tail + ". The researcher picks what to "
             "pursue next (the agent drafts it), or closes the investigation")
 
