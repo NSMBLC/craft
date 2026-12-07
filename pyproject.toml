@@ -24,7 +24,5 @@ build-backend = "hatchling.build"
 packages = ["src/craft"]
 
 [tool.pytest.ini_options]
-# 0.6.0 kernel: the acceptance suite and the remaining unit tests are ported in step 3 of the redesign.
-testpaths = ["tests/kernel", "tests/unit/test_closure_wording.py", "tests/unit/test_memory.py",
-             "tests/unit/test_referee_env.py", "tests/unit/test_verdict_math.py"]
+testpaths = ["tests"]
 markers = ["checkpoint(ids): CRAFT journey checkpoints covered by the test"]

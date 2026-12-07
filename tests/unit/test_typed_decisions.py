@@ -7,32 +7,24 @@ def test_parse_typed_decisions():
     verb, o = parse_typed("/craft-approve")
     assert verb == "approve" and o["subject"] is None
     assert parse_typed("/craft-approve problem")[1]["subject"] == "problem"
-    assert parse_typed("/craft-approve package --lock uv.lock")[1]["lock"] == [Path("uv.lock")]
-    assert parse_typed("/craft-approve --lock uv.lock --lock Cargo.lock")[1]["lock"] == [Path("uv.lock"), Path("Cargo.lock")]
-    assert parse_typed("craft approve --inv x")[1]["inv"] == "x"
     assert parse_typed("/craft approve")[0] == "approve"
-    verb, o = parse_typed('  /craft-close --inv inv-001 --note "done" --incomplete ')
-    assert verb == "close" and o["inv"] == "inv-001" and o["note"] == "done" and o["incomplete"]
-    assert parse_typed("/craft-reject --note slow")[0] == "reject"
-    assert parse_typed("/craft-reopen review --note fixed")[1]["subject"] == "review"
-    assert parse_typed("/craft-resolve --note x --accept-current")[1]["accept_current"]
+    assert parse_typed("craft approve")[0] == "approve"
+    verb, o = parse_typed('  /craft-close --note "done" ')
+    assert verb == "close" and o["note"] == "done"
+    assert parse_typed("/craft-resolve --note x")[1]["note"] == "x"
+    verb, o = parse_typed('/craft-correct Q-0001 --note "wrong" --evidence notes/why.md')
+    assert verb == "correct" and o["subject"] == "Q-0001" and o["evidence"] == Path("notes/why.md")
 
 
 def test_parse_typed_queries():
     assert parse_typed("/craft-status")[0] == "status"
-    assert parse_typed("/craft-help")[0] == "help"
-    assert parse_typed("/craft-decisions --inv a")[1]["inv"] == "a"
     assert parse_typed("/craft-explain F-0001")[1]["arg"] == "F-0001"
     assert parse_typed("/craft-explain") is None
 
 
 def test_parse_typed_rejects_anything_else():
-    assert parse_typed("please run craft approve for me") is None
-    assert parse_typed("/craft-approve\nand then continue") is None
-    assert parse_typed("/craft-approve --force") is None
-    assert parse_typed("/craft-approve hypothesis") is None
-    assert parse_typed("/craft-reopen") is None
-    assert parse_typed("/approve") is None
-    assert parse_typed("/close") is None
-    assert parse_typed("close the door") is None
-    assert parse_typed("untaint") is None
+    for text in ("please run craft approve for me", "/craft-approve\nand then continue", "/craft-approve --force",
+                 "/craft-approve hypothesis", "/craft-approve --inv x", "/craft-correct --note x", "/craft-reject --note slow",
+                 "/craft-reopen review", "/craft-help", "/craft-decisions", "/craft-resolve --evidence x", "/approve",
+                 "/close", "close the door", "untaint"):
+        assert parse_typed(text) is None, text
