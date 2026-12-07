@@ -93,7 +93,7 @@ def resolve_fulltext(ft: str, root: Path | None) -> Path:
 def validate_literature(path: Path, root: Path | None = None) -> Validation:
     v = Validation("literature/sources.yaml")
     if not path.exists():
-        v.error("sources.yaml", "missing — run `craft literature add` for each source consulted")
+        v.error("sources.yaml", "missing — write one entry per source consulted under `sources:` (key, title, status: used | abstract-only | rejected)")
         for f in unrecorded_files(path.parent, {"sources": []}):
             v.warn(f"literature/{f}", "a file in literature/ that no source records")
         return v
@@ -116,8 +116,8 @@ def validate_literature(path: Path, root: Path | None = None) -> Validation:
         else:
             v.error(f"{key}.status", f"must be one of {', '.join(STATUSES)}")
     for f in unrecorded_files(path.parent, data):
-        v.warn(f"literature/{f}", "a file in literature/ that no source records: add it (`craft literature add`, "
-                                  "read in full or --abstract-only) or remove it")
+        v.warn(f"literature/{f}", "a file in literature/ that no source records: give it an entry in sources.yaml "
+                                  "(`fulltext:` it if read in full, else abstract-only with a reason) or remove it")
     if used:
         cpw = data.get("closest_prior_work")
         if not cpw:
@@ -221,7 +221,7 @@ def carry_sources(root: Path, src_dir: Path, src_id: str, lit_dir: Path, sources
             found = _find_fulltext(root, src_dir, src_id, str(s.get("fulltext") or ""), str(s.get("fulltext_sha256") or ""))
             if found is None:
                 skipped.append(f"{key}: its full text is not found with the recorded hash; add it again with "
-                               "`craft literature add` (read it in full, or --abstract-only)")
+                               "an entry in sources.yaml (read it in full, or record it as abstract-only)")
                 continue
             dest = lit_dir / found.name
             if dest.exists() and sha256_file(dest) != s["fulltext_sha256"]:
