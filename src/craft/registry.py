@@ -1,8 +1,8 @@
 """Derived views: hypothesis and experiment statuses, whose turn it is, and the board.
 
 Nothing here is stored. Statuses come from the editable files (hypotheses/, experiments/*/plan.md,
-questions.md) combined with what `craft` recorded in state.json (review rounds, registrations,
-verdicts). The researcher never sets a status by hand.
+questions.md) combined with what git records (record.py: review rounds, registrations, verdicts).
+The researcher never sets a status by hand.
 """
 
 from __future__ import annotations
@@ -10,14 +10,12 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 
-from . import envlock
 from .artifacts.hypothesis import criteria_table, is_idea, validate_hypothesis
 from .paths import InvestigationPaths, natural_key
-from .state import HypothesisRecord, InvestigationState, Phase
-from .util import CraftError, read_doc, sha256_file, split_frontmatter
+from .record import HypRecord, InvRecord, verdict_fm
+from .util import CraftError, read_doc, split_frontmatter
 
 OUTCOMES = ("supported", "refuted", "inconclusive")
 
@@ -53,9 +51,6 @@ def judged_signature(fm: dict) -> str:
         out["criteria"] = [_as_judged(c) for c in out["criteria"]]
     return json.dumps(out, sort_keys=True, default=str)
 
-
-def parse_iso(ts: str) -> float:
-    return datetime.fromisoformat(ts).timestamp()
 
 
 # ------------------------------------------------------------------ hypotheses
@@ -125,7 +120,7 @@ class HypView:
     path: Path
     exists: bool
     fm: dict
-    rec: HypothesisRecord
+    rec: HypRecord
     status: str                    # draft | in review | registered | supported | refuted | inconclusive | dropped
     complete: bool                 # the draft passes `craft validate`
     registered_fm: dict = field(default_factory=dict)
@@ -182,23 +177,25 @@ class HypView:
                 f"governs; it says {self.status} means: \"{text}\"")
 
 
-def hyp_view(inv: InvestigationPaths, state: InvestigationState, hid: str) -> HypView:
+def hyp_view(r: InvRecord, hid: str) -> HypView:
+    inv = r.inv
     path = inv.hypothesis(hid)
-    rec = state.hypotheses.get(hid) or HypothesisRecord()
+    rec = r.hyp(hid)
     exists = path.exists()
     fm = _fm(path) if exists else {}
     complete = exists and validate_hypothesis(path).ok
-    reg_fm = _fm(inv.registered(hid)) if rec.registered_sha256 and inv.registered(hid).exists() else {}
-    v = HypView(hid, path, exists, fm, rec, "draft", complete, reg_fm, idea=exists and is_idea(fm), inv_id=state.id)
-    for vr in state.verdicts:
+    reg_text = r.registered_text(hid) if rec.registered else None
+    reg_fm = split_frontmatter(reg_text)[0] if reg_text else {}
+    v = HypView(hid, path, exists, fm, rec, "draft", complete, reg_fm, idea=exists and is_idea(fm), inv_id=r.inv_id)
+    for vr in r.verdicts:
         h, _, c = vr.criterion.partition(":")
         if h == hid and c:
             v.criteria_labels[c] = vr.label
     if not exists or fm.get("dropped"):
         v.status = "dropped"
         return v
-    if rec.registered_sha256:
-        v.changed_since_registration = sha256_file(path) != rec.registered_sha256 and judged_signature(fm) != judged_signature(reg_fm)
+    if rec.registered:
+        v.changed_since_registration = judged_signature(fm) != judged_signature(reg_fm)
         v.post_hoc = criteria_signature(fm) != criteria_signature(reg_fm)
         v.status = outcome(v) or "registered"
     elif rec.rounds and rec.open_blocking:
@@ -220,13 +217,9 @@ def outcome(v: HypView) -> str | None:
     return "inconclusive"
 
 
-def all_hypotheses(inv: InvestigationPaths, state: InvestigationState) -> list[HypView]:
-    ids = set(inv.hypothesis_ids()) | set(state.hypotheses)
-    return [hyp_view(inv, state, h) for h in sorted(ids, key=natural_key)]
-
-
-def registered_ids(inv: InvestigationPaths, state: InvestigationState) -> set[str]:
-    return {h for h, r in state.hypotheses.items() if r.registered_sha256}
+def all_hypotheses(r: InvRecord) -> list[HypView]:
+    ids = set(r.inv.hypothesis_ids()) | set(r.hyps)
+    return [hyp_view(r, h) for h in sorted(ids, key=natural_key)]
 
 
 # ------------------------------------------------------------------ experiments
@@ -251,7 +244,7 @@ class ExpView:
         return str(self.plan.get("description") or self.plan.get("title") or "").strip()
 
 
-def plan_tests(inv: InvestigationPaths, state: InvestigationState, plan: dict) -> list[str]:
+def plan_tests(r: InvRecord, plan: dict) -> list[str]:
     """Normalise `tests:` entries. `H1` alone means every criterion of H1."""
     out: list[str] = []
     raw = plan.get("tests") or []
@@ -259,20 +252,20 @@ def plan_tests(inv: InvestigationPaths, state: InvestigationState, plan: dict) -
         raw = [raw]
     for t in raw:
         t = str(t).strip()
-        if t.startswith(f"{state.id}/"):
-            t = t[len(state.id) + 1:]
+        if t.startswith(f"{r.inv_id}/"):
+            t = t[len(r.inv_id) + 1:]
         if not t:
             continue
         if ":" in t or "/" in t:
             out.append(t)
             continue
-        hv = hyp_view(inv, state, t)
-        crits = list(hv.criteria) or []
+        crits = list(hyp_view(r, t).criteria) or []
         out += [f"{t}:{c}" for c in crits] if crits else [f"{t}:*"]
     return out
 
 
-def exp_view(inv: InvestigationPaths, state: InvestigationState, name: str) -> ExpView:
+def exp_view(r: InvRecord, name: str) -> ExpView:
+    inv = r.inv
     plan_path = inv.experiment_plan(name)
     has_plan = plan_path.exists()
     plan = _fm(plan_path) if has_plan else {}
@@ -280,8 +273,8 @@ def exp_view(inv: InvestigationPaths, state: InvestigationState, name: str) -> E
     evidence = sorted(inv.rel(p) for p in ev_dir.rglob("*") if p.is_file()) if ev_dir.exists() else []
     ex_dir = inv.exploratory_dir(name)
     explored = sorted(inv.rel(p) for p in ex_dir.rglob("*") if p.is_file()) if ex_dir.exists() else []
-    verdicts = {v.criterion: v.label for v in state.verdicts_for(name)}
-    tests = plan_tests(inv, state, plan)
+    verdicts = {v.criterion: v.label for v in r.verdicts_for(name)}
+    tests = plan_tests(r, plan)
     abandoned = str(plan.get("abandoned") or "")
     if abandoned:
         status = "abandoned"
@@ -307,14 +300,13 @@ def exp_view(inv: InvestigationPaths, state: InvestigationState, name: str) -> E
                    explored, len(written), last)
 
 
-def all_experiments(inv: InvestigationPaths, state: InvestigationState) -> list[ExpView]:
-    names = set(inv.experiment_names()) | {v.experiment for v in state.verdicts}
-    views = [exp_view(inv, state, n) for n in sorted(names, key=natural_key)]
+def all_experiments(r: InvRecord) -> list[ExpView]:
+    names = set(r.inv.experiment_names()) | {v.experiment for v in r.verdicts}
+    views = [exp_view(r, n) for n in sorted(names, key=natural_key)]
     return [e for e in views if e.has_plan or e.evidence or e.verdicts or e.explored]
 
 
-def not_tested_reason(inv: InvestigationPaths, state: InvestigationState, h: HypView,
-                      exps: list[ExpView] | None = None) -> str:
+def not_tested_reason(r: InvRecord, h: HypView, exps: list[ExpView] | None = None) -> str:
     """Why a registered hypothesis with unjudged criteria is not pending work, or "" when it is.
 
     Deferred by the researcher's decision (`deferred: <reason>` in its file), or every experiment that
@@ -325,7 +317,7 @@ def not_tested_reason(inv: InvestigationPaths, state: InvestigationState, h: Hyp
         return ""
     if str(h.fm.get("deferred") or "").strip():
         return f"deferred: {str(h.fm['deferred']).strip()}"
-    testing = [e for e in (exps if exps is not None else all_experiments(inv, state))
+    testing = [e for e in (exps if exps is not None else all_experiments(r))
                if any(t.split(":")[0] == h.id for t in e.tests)]
     if testing and all(e.status == "abandoned" for e in testing):
         names = "; ".join(f"{e.name} ({e.abandoned})" for e in testing)
@@ -333,7 +325,7 @@ def not_tested_reason(inv: InvestigationPaths, state: InvestigationState, h: Hyp
     return ""
 
 
-def evidence_for(inv: InvestigationPaths, state: InvestigationState, hid: str) -> list[str]:
+def evidence_for(r: InvRecord, hid: str) -> list[str]:
     """Evidence files that bear on `hid`'s own criteria; once one exists, criteria changes are post-hoc.
 
     A file bears on it when a verdict on one of its criteria cites it, or when it reports a metric that
@@ -343,22 +335,20 @@ def evidence_for(inv: InvestigationPaths, state: InvestigationState, hid: str) -
     """
     from .artifacts.verdict import load_evidence
 
-    hv = hyp_view(inv, state, hid)
+    hv = hyp_view(r, hid)
     metrics = {str(c.get("metric")) for fm in (hv.registered_fm, hv.fm) for c in criteria_table(fm).values() if c.get("metric")}
     cited = set()
-    for v in state.verdicts:
+    for v in r.verdicts:
         if v.criterion.split(":")[0] == hid:
-            vfile = inv.root / v.file
-            vfm = split_frontmatter(vfile.read_text(encoding="utf-8"))[0] if vfile.exists() else {}
-            cited |= {e.get("path") for e in vfm.get("evidence", []) if isinstance(e, dict)}
+            cited |= {e.get("path") for e in verdict_fm(r, v).get("evidence", []) if isinstance(e, dict)}
     out = []
-    for e in all_experiments(inv, state):
+    for e in all_experiments(r):
         for rel in e.evidence:
             if rel in cited:
                 out.append(rel)
                 continue
             try:
-                data = load_evidence(inv.root / rel)
+                data = load_evidence(r.inv.root / rel)
             except (CraftError, ValueError, OSError):
                 out.append(rel)
                 continue
@@ -367,33 +357,32 @@ def evidence_for(inv: InvestigationPaths, state: InvestigationState, hid: str) -
     return out
 
 
-def unjudged_evidence(inv: InvestigationPaths, state: InvestigationState,
-                      exps: list[ExpView] | None = None) -> dict[str, list[tuple[str, str]]]:
+def unjudged_evidence(r: InvRecord, exps: list[ExpView] | None = None) -> dict[str, list[tuple[str, str]]]:
     """Criteria that have evidence but no verdict: "H1:C1" -> [(experiment, evidence path), ...].
 
     An evidence file counts for a criterion when its experiment's plan tests the criterion and the
     file reports the criterion's registered metric. "Not judged yet" is a different fact from "never
-    tested", so the board, the kill message and closure name these criteria.
+    tested", so the board and closure name these criteria.
     """
     from .artifacts.verdict import load_evidence
 
     out: dict[str, list[tuple[str, str]]] = {}
     hyps: dict[str, HypView] = {}
-    for e in exps if exps is not None else all_experiments(inv, state):
+    for e in exps if exps is not None else all_experiments(r):
         if e.exploratory or e.status == "abandoned" or not e.evidence:
             continue
         reported = {}
         for rel in e.evidence:
             try:
-                reported[rel] = _reported_metrics(load_evidence(inv.root / rel))
+                reported[rel] = _reported_metrics(load_evidence(r.inv.root / rel))
             except (CraftError, ValueError, OSError):
                 reported[rel] = set()
         for key in e.tests:
             hid, _, cname = key.partition(":")
             if key in e.verdicts or cname == "*":
                 continue
-            hv = hyps.setdefault(hid, hyp_view(inv, state, hid))
-            if not hv.rec.registered_sha256 or cname in hv.criteria_labels:
+            hv = hyps.setdefault(hid, hyp_view(r, hid))
+            if not hv.rec.registered or cname in hv.criteria_labels:
                 continue
             metric = str(hv.criteria.get(cname, {}).get("metric") or "")
             files = [rel for rel, names in reported.items() if metric and metric in names]
@@ -433,17 +422,11 @@ class Question:
     pointer: str = ""  # what answered it: a verdict file, experiment, source (lit:<key>) or note
 
 
-def parked_questions(inv: InvestigationPaths, state: InvestigationState | None = None) -> list[Question]:
-    """Bullets in questions.md. `answered: <pointer>` (or a checked box) marks one answered, and so does a
-    limitation recorded with `--question` (given `state`); on closure answered questions are recorded as
-    answered, the rest as open questions."""
+def parked_questions(inv: InvestigationPaths) -> list[Question]:
+    """Bullets in questions.md. `answered: <pointer>` (or a checked box) marks one answered; on closure the rest
+    become open questions."""
     if not inv.questions.exists():
         return []
-    settled = {}
-    for v in (state.verdicts if state is not None else []):
-        for lim in v.limitations:
-            if lim.get("question"):
-                settled[lim["question"]] = inv.rel(inv.verdict_limitations(v.experiment, v.criterion))
     _, body = split_frontmatter(inv.questions.read_text(encoding="utf-8"))
     out = []
     for line in body.splitlines():
@@ -454,70 +437,62 @@ def parked_questions(inv: InvestigationPaths, state: InvestigationState | None =
         a = _ANSWERED_RE.search(text)
         if a:
             text, pointer = text[: a.start()].strip(), a.group(1).strip()
-        q = Question(text, bool(a) or m.group(1) in ("x", "X"), pointer)
-        if not q.answered and text in settled:
-            q.answered, q.pointer = True, settled[text]
-        out.append(q)
+        out.append(Question(text, bool(a) or m.group(1) in ("x", "X"), pointer))
     return out
 
 
-def questions(inv: InvestigationPaths, state: InvestigationState | None = None) -> list[str]:
+def questions(inv: InvestigationPaths) -> list[str]:
     """The parked questions still open."""
-    return [q.text for q in parked_questions(inv, state) if not q.answered]
+    return [q.text for q in parked_questions(inv) if not q.answered]
 
 
 # ------------------------------------------------------------------ whose turn
 
-def problem_changed(inv: InvestigationPaths, state: InvestigationState) -> bool:
-    return bool(state.problem_sha256) and inv.problem.exists() and sha256_file(inv.problem) != state.problem_sha256
+def phase(r: InvRecord) -> str:
+    if r.closed:
+        return "closed"
+    return "open" if r.approved else "framing"
 
 
 # the researcher's turn when the choice is open: closing is one answer, not the recommended one (#60)
 CHOOSE_OR_CLOSE = "say what to pursue next, or /craft-close"
 
 
-def next_action(inv: InvestigationPaths, state: InvestigationState) -> tuple[str, str, str]:
+def next_action(r: InvRecord, holds: list[str] | None = None) -> tuple[str, str, str]:
     """(who, command, sentence): whose turn it is, the exact command they type, and why.
 
     `who` is "researcher", "agent", or "nobody" (closed). Researcher commands are given in slash
     form; agent commands in `craft ...` form.
     """
-    if state.tainted:
-        return ("researcher", "/craft-resolve --note \"...\"",
-                "the investigation is on integrity hold: " + ("; ".join(state.taint_reasons) or "a recorded file changed"))
-    ph = state.phase
-    if ph == Phase.FRAMING:
+    ph = phase(r)
+    if ph == "closed":
+        return ("nobody", "", "closed and archived")
+    if holds:
+        return ("researcher", "/craft-resolve --note \"...\"", "the investigation is on hold: " + "; ".join(holds))
+    if ph == "framing":
         return ("researcher", "/craft-approve",
                 "the one-page problem statement awaits the researcher's reading and approval "
                 "(the agent first fills it in and runs `craft validate problem`)")
-    if ph == Phase.CLOSING:
-        if found := unjudged_evidence(inv, state):
-            return ("agent", "craft verdict <exp> --criterion <H:C> --evidence <file>",
-                    f"kill criterion {state.kill.criterion} was met, so nothing new can run; evidence produced before it "
-                    f"still has no verdict: {unjudged_text(found)}. Judge it, then the researcher closes")
-        return ("researcher", "/craft-close",
-                f"kill criterion {state.kill.criterion} was met, so no new evidence is accepted; the agent writes "
-                "closure.md (anomalies -> open questions), then the researcher closes")
-    if ph == Phase.CLOSED:
-        return ("nobody", "", "closed and archived")
-    if state.env.pending_proposal:
-        return ("researcher", "/craft-approve",
-                f"the agent proposed {envlock.describe(state.env.pending_proposal)} in the locked environment; "
-                "verdicts are halted until approved (or `/craft-reject --note`)")
-    if problem_changed(inv, state):
+    if r.problem_changed():
         return ("researcher", "/craft-approve",
                 "problem.md changed since the researcher approved it; the change is recorded once they read and approve it")
-    hyps = [h for h in all_hypotheses(inv, state) if h.status != "dropped"]
+    exps = all_experiments(r)
+    if (k := r.kill_met) is not None:
+        found = unjudged_evidence(r, exps)
+        have = (f" Evidence without a verdict, which can still be judged: {unjudged_text(found)}." if found else "")
+        return ("researcher", CHOOSE_OR_CLOSE,
+                f"kill criterion {k.criterion} was met ({k.experiment}).{have} The researcher decides whether to close "
+                "the investigation or what to pursue instead; the agent writes closure.md before closing")
+    limit = int(r.prog.config["limits"]["review_rounds"])
+    hyps = [h for h in all_hypotheses(r) if h.status != "dropped"]
     for h in hyps:
-        if h.status == "in review" and h.rec.exhausted:
-            last = h.rec.rounds[-1]
+        if h.status == "in review" and h.rec.exhausted(limit):
             return ("agent", f"craft review --hyp {h.id}",
-                    f"{h.id}'s review reached the 2-round cap with {', '.join(last.blocking_open)} unresolved; change "
-                    f"{h.id} genuinely, then `craft review --hyp {h.id}` starts a new review cycle")
+                    f"{h.id}'s review reached the {limit}-round cap with {', '.join(h.rec.open_blocking)} unresolved; "
+                    f"change {h.id} genuinely, then `craft review --hyp {h.id}` starts a new review cycle")
     for h in hyps:
         if h.status == "in review":
-            last = h.rec.rounds[-1]
-            missing = [o for o in last.blocking_open if o not in last.responses]
+            missing = [o for o in h.rec.open_blocking if o not in h.rec.responses]
             if missing:
                 return ("agent", f"craft review respond {h.id}:{missing[0]} --pointer <doc#section> --note \"...\"",
                         f"{h.id} has open blocking objections ({', '.join(missing)}); change the design and answer each")
@@ -525,26 +500,25 @@ def next_action(inv: InvestigationPaths, state: InvestigationState) -> tuple[str
     ready = [h.id for h in hyps if h.status == "draft" and h.complete]
     if ready:
         return ("agent", "craft review", f"draft(s) {', '.join(ready)} are complete; request the independent review")
-    exps = all_experiments(inv, state)
-    parked = {h.id: r for h in hyps if (r := not_tested_reason(inv, state, h, exps))}
+    parked = {h.id: why for h in hyps if (why := not_tested_reason(r, h, exps))}
     running = [h for h in hyps if h.status == "registered" and h.untested and h.id not in parked]
     if running:
-        found = unjudged_evidence(inv, state, exps)
+        found = unjudged_evidence(r, exps)
         what = "; ".join(f"{h.id} ({', '.join(h.untested)})" for h in running)
         have = f" Evidence without a verdict: {unjudged_text(found)}." if found else ""
         return ("agent", "craft verdict <exp> --criterion <H:C> --evidence <file>",
-                f"registered criteria still need evidence: {what}.{have} Run the experiments, file verdicts, and propose follow-ups")
+                f"registered criteria still need evidence: {what}.{have} Run the experiments, commit, file verdicts, and "
+                "propose follow-ups")
     if not hyps:
         return ("agent", "write hypotheses/H1.md",
                 "no hypotheses yet: draft one (or several, or park one-line ideas) in hypotheses/")
-    # a draft the agent started is the agent's to finish; complete ones were sent to review above (#60)
     started = [h.id for h in hyps if h.status == "draft" and not h.idea and h.claim]  # not the empty template
     if started:
         return ("agent", f"craft validate {started[0]}",
                 f"draft(s) {', '.join(started)} are started but not complete; finish them (`craft validate <H>` lists "
                 "what is missing), then `craft review`")
     ideas = [h.id for h in hyps if h.status == "draft"]
-    if not any(h.rec.registered_sha256 for h in hyps):
+    if not any(h.rec.registered for h in hyps):
         return ("researcher", CHOOSE_OR_CLOSE,
                 "no hypothesis is registered yet" + (f" (ideas parked: {', '.join(ideas)})" if ideas else "") + ". The "
                 "researcher picks one for the agent to complete and send to review, or closes the investigation")
@@ -556,8 +530,8 @@ def next_action(inv: InvestigationPaths, state: InvestigationState) -> tuple[str
             "pursue next (the agent drafts it), or closes the investigation")
 
 
-def blocked_reason(inv: InvestigationPaths, state: InvestigationState) -> str:
-    who, cmd, why = next_action(inv, state)
+def blocked_reason(r: InvRecord, holds: list[str] | None = None) -> str:
+    who, cmd, why = next_action(r, holds)
     if who == "nobody":
         return "Closed."
     return f"{why}. Waiting on the {who}: `{cmd}`."
@@ -570,51 +544,55 @@ def _short(text: str, n: int = 60) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-def board_text(inv: InvestigationPaths, state: InvestigationState, typed=None) -> str:
-    """`typed` rewrites a researcher command as it must be typed (adds --inv when several are open)."""
-    who, cmd, why = next_action(inv, state)
-    if who == "researcher" and typed is not None:
-        cmd = typed(cmd)
-    hold = " [INTEGRITY HOLD]" if state.tainted else ""
-    lines = [f"- {state.id} — {state.phase.value}{hold}", f"    {why}."]
+LEGEND = ("Statuses: draft (being written; idea = a claim only) -> in review -> registered (criteria fixed by review) -> "
+          "supported / refuted / inconclusive (from verdicts); dropped (closes nowhere). Experiments: planned -> started "
+          "-> run -> done, or abandoned. At closure: supported criteria -> findings, refuted -> refuted, everything "
+          "unfinished -> open questions.")
+
+
+def board_text(r: InvRecord, holds: list[str] | None = None, disclosures: dict[str, list[str]] | None = None) -> str:
+    """The board. `disclosures` maps a hypothesis id (or "" for the investigation) to its deviations."""
+    who, cmd, why = next_action(r, holds)
+    ph = phase(r)
+    hold = " [ON HOLD]" if holds else ""
+    lines = [f"- {r.inv_id} — {ph}{hold}", f"    {why}."]
     if who != "nobody":
         lines.append(f"    Waiting on the {who}: {cmd}")
-    if state.phase == Phase.FRAMING:
+    if ph == "framing":
         return "\n".join(lines)
-    hyps = all_hypotheses(inv, state)
-    exps = all_experiments(inv, state)
-    waiting = unjudged_evidence(inv, state, exps)
+    disclosures = disclosures or {}
+    hyps = all_hypotheses(r)
+    exps = all_experiments(r)
+    waiting = unjudged_evidence(r, exps)
+    limit = int(r.prog.config["limits"]["review_rounds"])
     lines.append("    Hypotheses:" if hyps else "    Hypotheses: none yet")
+    from .artifacts.fields import unrecognised
+
     for h in hyps:
         status = h.status
-        parked = not_tested_reason(inv, state, h, exps)
+        parked = not_tested_reason(r, h, exps)
         if parked:
             status = "registered (not being tested)"
         if status == "draft" and not h.complete:
             status = "draft (idea)" if h.idea else "draft (incomplete)"
         if status == "in review":
             status = f"in review (round {len(h.rec.rounds)}, open {', '.join(h.rec.open_blocking)})"
-        limited = {v.criterion.split(":", 1)[1] for v in state.verdicts if v.limitations and v.criterion.startswith(f"{h.id}:")}
         crits = ", ".join(f"{c} {h.criteria_labels.get(c, 'evidence, not judged' if f'{h.id}:{c}' in waiting else '—')}"
-                          + (" (limitation)" if c in limited else "")
-                          for c in h.criteria) if h.rec.registered_sha256 else ""
+                          for c in h.criteria) if h.rec.registered else ""
         flags = []
         if parked:
             flags.append(f"{parked}; closes as an open question unless a new experiment is planned"
                          + (" or `deferred` is removed" if parked.startswith("deferred") else ""))
-        from .artifacts.fields import unrecognised
-
         odd = [f for f, _ in unrecognised(h.fm, "hypothesis")]
         if odd:
             flags.append("fields CRAFT does not read: " + ", ".join(odd))
-        named = named_by_siblings(state, h.id)
+        named = named_by_siblings(r, h.id)
         if named:
             flags.append("registered, but a later referee found the same construction blocking: "
                          + ", ".join(f"{o}:{oid} names {where}" for o, oid, where in named))
-        if h.post_hoc:
-            flags.append("criteria changed after registration (post-hoc)")
-        elif h.changed_since_registration:
+        if not h.post_hoc and h.changed_since_registration:
             flags.append(f"edited since registration (`craft review --hyp {h.id}` re-reviews it and restarts its cycle)")
+        flags += [f"DISCLOSED: {d}" for d in disclosures.get(h.id, [])]
         src = f"{h.origin}" + (f" <- {h.derived_from}" if h.derived_from else "")
         lines.append(f"      {h.id:<6} {status:<14} {_short(h.claim)}")
         detail = "; ".join(x for x in [crits, *flags, f"origin {src}"] if x)
@@ -622,16 +600,16 @@ def board_text(inv: InvestigationPaths, state: InvestigationState, typed=None) -
         if h.status in OUTCOMES and not h.rule_is_mechanical:  # the rule branch in full: it governs, the label is a roll-up
             lines.append(f"             label by CRAFT roll-up; the registered rule for {h.status} says: "
                          f"\"{' '.join(str(h.outcome_rule.get(h.status, '')).split())}\"")
+    kills = [v for v in r.verdicts if v.is_kill]
+    if kills:
+        lines.append("    Kill criteria: " + ", ".join(f"{v.criterion} {v.label.removeprefix('kill-').replace('-', ' ')} "
+                                                      f"({v.experiment})" for v in kills))
     if exps:
         lines.append("    Experiments:")
     for e in exps:
         tests = [t.replace(":*", " (no criteria yet)") for t in e.tests]
         what = "exploratory" if e.exploratory else ("tests " + ", ".join(tests) if tests else "")
-        lims = {v.criterion: len(v.limitations) for v in state.verdicts_for(e.name) if v.limitations}
-        judged = ", ".join(f"{k} {v}" + (f" ({lims[k]} limitation{'s' if lims[k] > 1 else ''})" if k in lims else "")
-                           for k, v in e.verdicts.items())
-        from .artifacts.fields import unrecognised
-
+        judged = ", ".join(f"{k} {v}" for k, v in e.verdicts.items())
         odd = [f for f, _ in unrecognised(e.plan, "plan")]
         unjudged = [k for k in waiting if any(x == e.name for x, _ in waiting[k])]
         extra = "; ".join(x for x in [what, judged, f"{len(e.evidence)} evidence file(s)" if e.evidence else "",
@@ -642,11 +620,9 @@ def board_text(inv: InvestigationPaths, state: InvestigationState, typed=None) -
                                        if e.last_output and e.status in ("started", "run") else "",
                                        f"abandoned: {e.abandoned}" if e.abandoned else ""] if x)
         lines.append(f"      {e.name:<14} {e.status:<9} {extra}")
-    if state.data:
-        from .data import shown_hash
-
-        lines.append("    Input data: " + "; ".join(f"{d} ({r['path']}, {shown_hash(r)})" for d, r in state.data.items()))
-    pq = parked_questions(inv, state)
+    for d in disclosures.get("", []):
+        lines.append(f"    DISCLOSED: {d}")
+    pq = parked_questions(r.inv)
     qs = [q for q in pq if not q.answered]
     done = [q for q in pq if q.answered]
     if pq:
@@ -661,55 +637,62 @@ def board_text(inv: InvestigationPaths, state: InvestigationState, typed=None) -
     return "\n".join(lines)
 
 
-def public(inv: InvestigationPaths, state: InvestigationState) -> dict:
+def public(r: InvRecord, holds: list[str] | None = None, disclosures: dict[str, list[str]] | None = None) -> dict:
     """Compact machine-readable view for `craft status --json`."""
-    who, cmd, why = next_action(inv, state)
+    who, cmd, why = next_action(r, holds)
+    limit = int(r.prog.config["limits"]["review_rounds"])
     return {
-        "id": state.id,
-        "phase": state.phase.value,
-        "tainted": state.tainted,
-        "env_version": state.env.version,
-        "pending_env_proposal": bool(state.env.pending_proposal),
-        "problem_changed": problem_changed(inv, state),
+        "id": r.inv_id,
+        "phase": phase(r),
+        "holds": holds or [],
+        "problem_changed": r.problem_changed(),
         "hypotheses": {
             h.id: {
                 "status": h.status, "complete": h.complete, "rounds": len(h.rec.rounds),
-                "cycles": len(h.rec.cycles), "open_blocking": h.rec.open_blocking, "exhausted": h.rec.exhausted,
-                "registered_at": h.rec.registered_at, "criteria": h.criteria_labels, "post_hoc": h.post_hoc,
+                "cycles": h.rec.cycles, "open_blocking": h.rec.open_blocking, "exhausted": h.rec.exhausted(limit),
+                "registered_at": h.rec.registered_at, "registration": h.rec.reg.name if h.rec.reg else None,
+                "criteria": h.criteria_labels, "post_hoc": h.post_hoc,
                 "origin": h.origin, "derived_from": h.derived_from,
                 "label_basis": "rule" if h.rule_is_mechanical else ("roll-up" if h.status in OUTCOMES else None),
-                "not_tested": not_tested_reason(inv, state, h) or None,
-            } for h in all_hypotheses(inv, state)
+                "not_tested": not_tested_reason(r, h) or None,
+            } for h in all_hypotheses(r)
         },
-        "experiments": {e.name: {"status": e.status, "tests": e.tests, "verdicts": e.verdicts, "evidence": len(e.evidence), "outputs": e.outputs, "last_output": e.last_output or None,
+        "experiments": {e.name: {"status": e.status, "tests": e.tests, "verdicts": e.verdicts, "evidence": len(e.evidence),
+                                 "outputs": e.outputs, "last_output": e.last_output or None,
                                  "exploratory": e.exploratory, "exploratory_files": len(e.explored)}
-                        for e in all_experiments(inv, state)},
-        "questions": questions(inv, state),
-        "answered_questions": [{"question": q.text, "pointer": q.pointer} for q in parked_questions(inv, state) if q.answered],
-        "verdicts": [v.model_dump() for v in state.verdicts],
-        "kill": state.kill.model_dump(),
+                        for e in all_experiments(r)},
+        "questions": questions(r.inv),
+        "answered_questions": [{"question": q.text, "pointer": q.pointer} for q in parked_questions(r.inv) if q.answered],
+        "verdicts": [{"experiment": v.experiment, "criterion": v.criterion, "label": v.label, "file": v.file,
+                      "filed": v.filed, "tag": v.tag.name} for v in r.verdicts],
+        "disclosures": disclosures or {},
         "next": {"who": who, "command": cmd, "why": why},
-        "blocked": blocked_reason(inv, state),
+        "blocked": blocked_reason(r, holds),
     }
 
 
-def named_by_siblings(state: InvestigationState, hid: str, reviewed: list[str] | None = None) -> list[tuple[str, str, str]]:
+def named_by_siblings(r: InvRecord, hid: str, reviewed: list[str] | None = None) -> list[tuple[str, str, str]]:
     """Blocking objections on other hypotheses that name the same construction in `hid` (their `also_in`),
     raised after `hid` was registered: (other hypothesis, objection id, where in `hid`). Only from the
     hypotheses in `reviewed` when given (#34)."""
-    rec = state.hypotheses.get(hid)
-    if not rec or not rec.registered_sha256:
+    rec = r.hyp(hid)
+    if not rec.registered:
         return []
     from .artifacts.review import also_in_target
 
     out = []
-    for other, orec in state.hypotheses.items():
+    for other, orec in r.hyps.items():
         if other == hid or not orec.rounds or (reviewed is not None and other not in reviewed):
             continue
         first = orec.rounds[0]
         if (rec.registered_at or "") > first.when:
             continue
-        for o in first.objections:
+        path = r.inv.review_round(other, first.cycle, 1)
+        try:
+            objections = json.loads(path.read_text(encoding="utf-8")).get("objections", []) if path.exists() else []
+        except ValueError:
+            objections = []
+        for o in objections:
             if o.get("severity") != "blocking":
                 continue
             out += [(other, o["id"], e) for e in o.get("also_in") or [] if also_in_target(e) == hid]

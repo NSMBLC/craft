@@ -99,6 +99,8 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         for m in item.iter_markers("checkpoint"):
             covered.update(str(x) for x in m.args)
+    if not covered:
+        return  # no acceptance tests collected: leave checkpoints.md alone
     missing = [c for c in ALL_CHECKPOINTS if c not in covered]
     lines = ["# Checkpoint coverage", "", "| checkpoint | tests |", "|---|---|"]
     for cp in ALL_CHECKPOINTS:

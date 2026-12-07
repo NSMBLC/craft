@@ -179,18 +179,12 @@ def _next_step(verb: str, opts: dict, result: str) -> str:
     """What the agent does after each decision. Framing and design are collaborative: propose,
     then wait. Experiments on registered hypotheses run themselves. Closure ends the investigation."""
     if verb == "approve":
-        if "Environment is now" in result:
-            return "Then resume the experiments where they halted, without asking."
         if "Changed problem statement" in result:
             return "Then continue where you were; mention any hypothesis the change affects."
         return ("Then propose the literature scope in a few lines (which venues/years/keywords, what is "
                 "out of scope) and WAIT for the researcher's go-ahead before searching or drafting anything.")
-    if verb == "reject":
-        return "Then continue with the current environment, or report what cannot be done without the change."
     if verb == "close":
         return "Then summarise what went to findings, refuted and open questions. Do not start a new investigation unprompted."
-    if verb == "reopen":
-        return "Then ask the researcher what they want changed; the files are editable, so make the change they ask for."
     if verb == "resolve":
         return "Then report the board (`craft status`) and wait."
     if verb == "correct":
@@ -198,20 +192,32 @@ def _next_step(verb: str, opts: dict, result: str) -> str:
     return ""
 
 
+def _holds(prog: Programme, remote: bool) -> list[str]:
+    from . import record, verify
+
+    ids = record.open_ids(prog)
+    if not ids:
+        return []
+    try:
+        return verify.check(record.load(prog, ids[0]), remote=remote).holds
+    except CraftError as e:
+        return [str(e)]
+
+
 def session_start() -> int:
     payload = _read_stdin()
     prog = _programme(payload)
     if prog is None:
         return 0
-    from .cli_support import status_text, verify_all
+    from .cli_support import status_text
 
-    problems = verify_all(prog)
     lines = ["<craft-status>", f"CRAFT programme at {prog.root}"]
-    lines.append(status_text(prog))
-    if problems:
-        lines.append("INTEGRITY PROBLEMS (report to the researcher before anything else):")
-        lines += [f"- {p}" for p in problems]
-    lines.append("Agent: `craft status`, `craft recall`, `craft validate`. Researcher: type /craft-help for your commands.")
+    try:
+        lines.append(status_text(prog))
+    except CraftError as e:
+        lines.append(f"(the board could not be built: {e})")
+    lines.append("Agent: `craft status`, `craft recall`, `craft validate`. Researcher: /craft-approve, /craft-close, "
+                 "/craft-correct, /craft-resolve, /craft-status, /craft-explain <id>.")
     lines.append("</craft-status>")
     print("\n".join(lines))
     return 0
@@ -224,15 +230,13 @@ def stop() -> int:
         return 0
     if payload.get("stop_hook_active"):
         return 0
-    from .cli_support import verify_all
-
-    problems = verify_all(prog)
+    problems = _holds(prog, remote=False)
     if not problems:
         return 0
     print(json.dumps({
         "decision": "block",
-        "reason": "CRAFT integrity check failed; tell the researcher exactly what follows and do not continue "
-                  "any investigation work: " + "; ".join(problems),
+        "reason": "CRAFT's record no longer stands; tell the researcher exactly what follows and do not continue "
+                  "any investigation work until they type /craft-resolve: " + "; ".join(problems),
     }))
     return 0
 

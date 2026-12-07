@@ -1,7 +1,7 @@
 """Programme discovery and canonical paths.
 
 A *programme* is the researcher's repo, marked by `craft.yaml` at its root.
-An *investigation* lives under `investigations/<id>/` until closed, then `archive/<id>/`.
+An *investigation* lives under `investigations/<id>/` until closed, then `archive/<id>/`; one is open at a time.
 """
 
 from __future__ import annotations
@@ -30,13 +30,14 @@ MEMORY_FILES = {
     "finding": "findings.jsonl",
     "refuted": "refuted.jsonl",
     "open": "open-questions.jsonl",
-    "answered": "answered-questions.jsonl",  # parked questions answered before closure, with what answered them
-    "exploratory": "exploratory.jsonl",       # exploratory work that ran: what it found or chose; never evidence
 }
 
 DEFAULT_CONFIG = {
     "version": 1,
     "host": "claude-code",
+    "remote": "",  # the protected remote (refuses force-push and tag deletion) that keeps craft/ tags
+    "lock_files": ["uv.lock", "poetry.lock", "requirements.txt", "requirements.lock", "environment.yml",
+                   "conda-lock.yml", "pixi.lock", "Pipfile.lock", "Cargo.lock", "package-lock.json"],
     "referee": {
         "backend": "claude",  # claude | command | fake
         "model": "opus",
@@ -108,16 +109,6 @@ class Programme:
     def investigation_dir(self, inv_id: str) -> Path:
         return self.investigations_dir / inv_id
 
-    def list_investigations(self) -> list[str]:
-        if not self.investigations_dir.exists():
-            return []
-        return sorted(p.name for p in self.investigations_dir.iterdir() if (p / "state.json").exists())
-
-    def list_archived(self) -> list[str]:
-        if not self.archive_dir.exists():
-            return []
-        return sorted(p.name for p in self.archive_dir.iterdir() if (p / "state.json").exists())
-
     def relpath(self, path: Path) -> Path | None:
         """Path relative to programme root, or None if outside."""
         try:
@@ -143,17 +134,8 @@ class InvestigationPaths:
     root: Path
 
     @property
-    def state(self) -> Path:
-        return self.root / "state.json"
-
-    @property
     def problem(self) -> Path:
         return self.root / "problem.md"
-
-    @property
-    def legacy_hypothesis(self) -> Path:
-        """The earlier format kept a single hypothesis here; current investigations never have it."""
-        return self.root / "hypothesis.md"
 
     @property
     def hypotheses_dir(self) -> Path:
@@ -177,14 +159,6 @@ class InvestigationPaths:
         return self.root / "closure.md"
 
     @property
-    def env_lock(self) -> Path:
-        return self.root / "env.lock"
-
-    @property
-    def env_proposal(self) -> Path:
-        return self.root / "env.proposal.yaml"
-
-    @property
     def literature_dir(self) -> Path:
         return self.root / "literature"
 
@@ -203,22 +177,15 @@ class InvestigationPaths:
     def hyp_review_dir(self, hid: str) -> Path:
         return self.review_dir / hid
 
-    def review_round(self, hid: str, n: int) -> Path:
-        return self.hyp_review_dir(hid) / f"round-{n}.json"
+    def review_round(self, hid: str, cycle: int, n: int) -> Path:
+        return self.hyp_review_dir(hid) / f"c{cycle}-round-{n}.json"
 
-    def review_prompt(self, hid: str, n: int) -> Path:
-        """Exactly what the referee was shown in round n (documents included)."""
-        return self.hyp_review_dir(hid) / f"round-{n}.prompt.md"
+    def review_prompt(self, hid: str, cycle: int, n: int) -> Path:
+        """Exactly what the referee was shown in that round (documents included)."""
+        return self.hyp_review_dir(hid) / f"c{cycle}-round-{n}.prompt.md"
 
-    def review_snapshot(self, hid: str, n: int) -> Path:
-        return self.hyp_review_dir(hid) / f"round-{n}.hypothesis.md"
-
-    def review_responses(self, hid: str, n: int) -> Path:
-        return self.hyp_review_dir(hid) / f"round-{n}-responses.md"
-
-    def registered(self, hid: str) -> Path:
-        """The hypothesis exactly as it was when review concluded clean."""
-        return self.hyp_review_dir(hid) / "registered.md"
+    def review_responses(self, hid: str, cycle: int, n: int) -> Path:
+        return self.hyp_review_dir(hid) / f"c{cycle}-round-{n}-responses.md"
 
     @property
     def experiments_dir(self) -> Path:
@@ -247,7 +214,7 @@ class InvestigationPaths:
         return self.experiment(name) / f"verdict-{criterion.replace(':', '-')}.md"
 
     def verdict_limitations(self, name: str, criterion: str) -> Path:
-        """Limitations found after the verdict, kept beside it; the verdict file itself never changes."""
+        """Limitations found after the verdict, written beside it by the agent; shown by explain and closure."""
         return self.experiment(name) / f"verdict-{criterion.replace(':', '-')}.limitations.md"
 
     def rel(self, path: Path) -> str:

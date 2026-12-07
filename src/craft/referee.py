@@ -47,22 +47,24 @@ def build_documents(inv: InvestigationPaths, hid: str) -> str:
 
 
 def data_section(inv: InvestigationPaths) -> str:
-    """The recorded input data and how each was derived: data choices are analysis choices."""
-    from .state import InvestigationState
+    """How each experiment's input data is derived (its plan's `derivation:`): data choices are analysis choices."""
+    from .util import read_doc
 
-    try:
-        data = InvestigationState.load(inv.root).data
-    except (CraftError, OSError, ValueError):
-        data = {}
-    lines = ["===== recorded input data (craft data add) ====="]
-    if not data:
-        lines.append("(none recorded yet; how the inputs are built is stated only in the documents above, if at all)")
-    for did, rec in data.items():
-        from .data import described
-
-        lines.append(f"- {did}: {rec['path']}" + (f" — {rec['note']}" if rec.get("note") else "")
-                     + (f" [{described(rec)}]" if described(rec) else ""))
-        lines.append(f"  derivation: {rec.get('derivation') or '(not described)'}")
+    lines = ["===== input data: how each experiment's inputs are derived (plan `derivation:`) ====="]
+    found = False
+    for name in inv.experiment_names():
+        plan = inv.experiment_plan(name)
+        if not plan.exists():
+            continue
+        try:
+            fm, _ = read_doc(plan)
+        except CraftError:
+            continue
+        if fm.get("derivation"):
+            found = True
+            lines.append(f"- experiments/{name}: {' '.join(str(fm['derivation']).split())}")
+    if not found:
+        lines.append("(no plan states a derivation yet; how the inputs are built is stated only in the documents above, if at all)")
     return "\n".join(lines) + "\n"
 
 

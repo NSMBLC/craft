@@ -172,7 +172,7 @@ def _method_missing(metric: str, block: dict, method: str) -> str | None:
     return None
 
 
-def missing_fields(data: dict, metric: str, seeds: list, data_ids: list, deterministic: str | None = None,
+def missing_fields(data: dict, metric: str, seeds: list, data_ids: list | None = None, deterministic: str | None = None,
                    interval_method: str | None = None) -> list[str]:
     """Everything an evidence file still lacks before it can back a verdict, all at once."""
     out = []
@@ -194,10 +194,11 @@ def missing_fields(data: dict, metric: str, seeds: list, data_ids: list, determi
         out.append("seeds: missing — which runs produced the numbers, so they can be regenerated. Put e.g. "
                    "\"seeds\": [1, 2, 3, 4, 5] (or a range, \"seeds\": \"1-200\") in the evidence file, or pass --seed. "
                    "A deterministic computation names its fixed inputs instead, e.g. \"seeds\": [\"none: exact enumeration\"].")
-    if not data_ids and not src.get("data_id") and not data.get("data_id"):
-        out.append("data_id: missing — which data the runs used, so a changed or re-downloaded input is noticed. Put e.g. "
-                   "\"data_id\": \"prices-2026-09-snapshot\" in the evidence file (ideally an id recorded with "
-                   "`craft data add`), or pass --data-id.")
+    run = data.get("run")
+    if not isinstance(run, dict) or not str(run.get("commit") or "").strip() or not str(run.get("command") or "").strip():
+        out.append("run: missing — the run record says which commit produced these numbers (code, data and lock file "
+                   "as they were) and how. Put e.g. \"run\": {\"commit\": \"<git rev-parse HEAD before the run>\", "
+                   "\"command\": \"python code/sim.py --seeds 1-5\"} in the evidence file.")
     return out
 
 

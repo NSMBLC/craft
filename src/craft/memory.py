@@ -88,7 +88,9 @@ def build_index(prog: Programme) -> list[dict]:
                 "notes": notes_suffix(rec, corr.get(rec["id"], [])),
             })
     # archived problem statements are memory too: what was asked
-    for inv_id in prog.list_archived():
+    from .record import archived_ids
+
+    for inv_id in archived_ids(prog):
         p = prog.archive_dir / inv_id / "problem.md"
         if p.exists():
             fm, body = split_frontmatter(p.read_text(encoding="utf-8"))
