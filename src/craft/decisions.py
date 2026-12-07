@@ -141,7 +141,7 @@ def close(prog: Programme, inv_id: str | None, note: str, confirm: Confirm, via:
         lines.append(f"  {h.id} {h.status}: {crits}" + (" [post-hoc criteria change recorded]" if h.post_hoc else ""))
     exps = registry.all_experiments(inv, state)
     explored = [e.name for e in exps if e.exploratory and e.status == "run"]
-    pending = [e.name for e in exps if e.status in ("planned", "run") and e.name not in explored]
+    pending = [e.name for e in exps if e.status in ("planned", "started", "run") and e.name not in explored]
     if explored:
         lines.append(f"  exploratory work recorded: {', '.join(explored)}")
     if pending:

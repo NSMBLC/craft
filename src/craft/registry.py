@@ -241,8 +241,10 @@ class ExpView:
     abandoned: str
     evidence: list[str]            # paths relative to the investigation
     verdicts: dict[str, str]       # criterion key -> label
-    status: str                    # planned | run | done | abandoned
+    status: str                    # planned | started | run | done | abandoned
     explored: list[str] = field(default_factory=list)  # files under exploratory/ (never evidence)
+    outputs: int = 0               # files written in the experiment besides plan.md (evidence, exploratory, checkpoints)
+    last_output: str = ""          # date the newest of them was written (#7)
 
     @property
     def description(self) -> str:
@@ -291,7 +293,18 @@ def exp_view(inv: InvestigationPaths, state: InvestigationState, name: str) -> E
         status = "run"  # an exploratory experiment has run once its exploratory/ area has output
     else:
         status = "planned"
-    return ExpView(name, plan, has_plan, tests, bool(plan.get("exploratory")), abandoned, evidence, verdicts, status, explored)
+    exp_dir = inv.experiment(name)
+    written = [p for p in exp_dir.rglob("*") if p.is_file() and p != plan_path and not p.name.startswith(".")
+               and not p.name.startswith("verdict-")] if exp_dir.exists() else []
+    if status == "planned" and written:
+        status = "started"  # output on disk (checkpoints, pilot files) but no evidence yet: a partial run (#7)
+    last = ""
+    if written:
+        from datetime import date
+
+        last = date.fromtimestamp(max(p.stat().st_mtime for p in written)).isoformat()
+    return ExpView(name, plan, has_plan, tests, bool(plan.get("exploratory")), abandoned, evidence, verdicts, status,
+                   explored, len(written), last)
 
 
 def all_experiments(inv: InvestigationPaths, state: InvestigationState) -> list[ExpView]:
@@ -625,6 +638,8 @@ def board_text(inv: InvestigationPaths, state: InvestigationState, typed=None) -
                                        "evidence, not judged: " + ", ".join(unjudged) if unjudged else "",
                                        "fields CRAFT does not read: " + ", ".join(odd) if odd else "",
                                        f"{len(e.explored)} exploratory file(s)" if e.explored else "",
+                                       f"{e.outputs} output file(s), last written {e.last_output}"
+                                       if e.last_output and e.status in ("started", "run") else "",
                                        f"abandoned: {e.abandoned}" if e.abandoned else ""] if x)
         lines.append(f"      {e.name:<14} {e.status:<9} {extra}")
     if state.data:
@@ -666,7 +681,7 @@ def public(inv: InvestigationPaths, state: InvestigationState) -> dict:
                 "not_tested": not_tested_reason(inv, state, h) or None,
             } for h in all_hypotheses(inv, state)
         },
-        "experiments": {e.name: {"status": e.status, "tests": e.tests, "verdicts": e.verdicts, "evidence": len(e.evidence),
+        "experiments": {e.name: {"status": e.status, "tests": e.tests, "verdicts": e.verdicts, "evidence": len(e.evidence), "outputs": e.outputs, "last_output": e.last_output or None,
                                  "exploratory": e.exploratory, "exploratory_files": len(e.explored)}
                         for e in all_experiments(inv, state)},
         "questions": questions(inv, state),

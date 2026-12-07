@@ -1008,3 +1008,20 @@ def test_a_blocking_flaw_is_named_in_sibling_hypotheses(programme: Craft):
     assert "----- hypotheses/H1.md -----" in text and "NOT under review here" in text
     assert board(c)["hypotheses"]["H1"]["status"] == "registered"  # recorded, not locked
     assert "a later referee found the same construction blocking: H2:O1 names H1 C1" in c("status").out
+
+
+def test_a_partly_run_experiment_shows_as_started_with_its_last_output(programme: Craft):
+    c = programme
+    inv = open_inv(c)
+    plan(c, inv, "pilot", "description: DE solves feeding K1\ntests: [H1:C1]")
+    assert board(c)["experiments"]["pilot"]["status"] == "planned"
+    c.write(f"investigations/{inv}/experiments/pilot/exploratory/solve-001.json", "{}")
+    c.write(f"investigations/{inv}/experiments/pilot/checkpoints/state-6.pkl", "x")
+    e = board(c)["experiments"]["pilot"]
+    assert e["status"] == "started" and e["outputs"] == 2 and e["last_output"], e
+    out = c("status").out
+    assert "pilot" in out and "started" in out and f"2 output file(s), last written {e['last_output']}" in out, out
+    out = close(c)
+    assert "experiments not finished: pilot" in out
+    q = next(q["question"] for q in memory(c, "open") if "pilot" in q["question"])
+    assert "started but never finished (2 output file(s)" in q, q

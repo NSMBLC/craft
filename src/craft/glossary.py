@@ -21,6 +21,8 @@ GLOSSARY: list[tuple[str, str, str, str]] = [
      "registered threshold (whole interval passes / whole interval fails / spans it); a hypothesis's label rolls these up",
      "findings / refuted / open questions, one entry per criterion"),
     ("Experiment", "planned", "plan.md written, no output yet", "open question (planned but never run)"),
+    ("Experiment", "started", "output on disk (checkpoints, pilot or exploratory files) but no evidence yet: a partial run; "
+     "the board shows when it last wrote", "open question (started but never finished)"),
     ("Experiment", "run", "has evidence (an exploratory one: has output in exploratory/), not every tested criterion judged",
      "open question (run but not judged); exploratory: exploratory work"),
     ("Experiment", "done", "every criterion it tests has a verdict", "its verdicts are routed"),
