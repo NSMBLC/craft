@@ -164,6 +164,20 @@ def next_number(existing: list[Tag]) -> int:
 
 # ------------------------------------------------------------------ the protected remote
 
+def default_remote(root: Path) -> str:
+    """The remote the record goes to when craft.yaml names none: the current branch's upstream, else `origin`,
+    else the only remote; "" when the repository has no remote (or several and none of these applies)."""
+    branch = run(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.strip()
+    if branch:
+        up = run(root, "config", f"branch.{branch}.remote", check=False).stdout.strip()
+        if up and up != ".":
+            return up
+    names = run(root, "remote", check=False).stdout.split()
+    if "origin" in names:
+        return "origin"
+    return names[0] if len(names) == 1 else ""
+
+
 def remote_url(root: Path, name: str) -> str | None:
     p = run(root, "remote", "get-url", name, check=False)
     return p.stdout.strip() or None if p.returncode == 0 else None

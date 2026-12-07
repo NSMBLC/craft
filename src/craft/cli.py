@@ -103,10 +103,9 @@ def init(host: str = typer.Option("claude-code", help="Host adapter to install."
     root = path.resolve()
     if not git.is_repo(root if root.exists() else root.parent):
         raise CraftError(
-            f"{root} is not inside a git repository. CRAFT keeps its record in git: run `git init`, add a protected "
-            "remote (one that refuses force-pushes and tag deletion: GitLab, Gitea, Forgejo, Bitbucket or GitHub with "
-            "tag protection, or a bare repository with receive.denyNonFastForwards and receive.denyDeletes), name it "
-            "as `remote:` in craft.yaml, then run `craft init` again."
+            f"{root} is not inside a git repository. CRAFT keeps its record in git: run `git init`, add the "
+            "programme's remote (`git remote add origin <url>`) and protect it against force-pushes and deleting or "
+            "moving tags (see the README), then run `craft init` again."
         )
     outer = next((p for p in root.parents if (p / PROGRAMME_MARKER).exists()), None)
     if outer is not None:
@@ -150,10 +149,13 @@ def init(host: str = typer.Option("claude-code", help="Host adapter to install."
     git.commit(root, paths, f"craft: programme initialised (CRAFT {__version__})")
     remote = verify.remote_name(prog)
     if not remote:
-        echo("Protected remote: none named yet. Name one as `remote: <name>` in craft.yaml (a git remote that refuses "
-             "force-pushes and tag deletion); verdicts are refused until it is.")
+        echo("Remote: none yet. Add the programme's remote (`git remote add origin <url>`) and protect it against "
+             "force-pushes and deleting or moving tags (see the README); verdicts are refused until there is one.")
     elif git.remote_url(root, remote) is None:
-        echo(f"Protected remote: craft.yaml names '{remote}', which is not a git remote here (`git remote add {remote} <url>`).")
+        echo(f"Remote: craft.yaml names '{remote}', which is not a git remote here (`git remote add {remote} <url>`).")
+    else:
+        echo(f"Remote: '{remote}' keeps the record. CRAFT cannot check its protection: it must refuse force-pushes "
+             "and deleting or moving tags (see the README for the GitHub and GitLab settings).")
     echo("Next: open your GenAI session here. Your commands: /craft-approve, /craft-close, /craft-resolve, "
          "/craft-correct, /craft-status, /craft-explain <id>.")
 
@@ -710,9 +712,10 @@ def verdict(experiment: str,
         return _dry_run(r, criterion, evidence, metric, seed)
     _no_holds(r, "file a verdict")
     if not verify.remote_name(r):
-        raise CraftError("no protected remote is named in craft.yaml, so the record could be rewritten unseen. The "
-                         "researcher names one as `remote: <git remote>` (a remote that refuses force-pushes and tag "
-                         "deletion); verdicts are filed once it is.")
+        raise CraftError("the repository has no remote to keep the record, so it could be rewritten unseen. The "
+                         "researcher adds the programme's remote (`git remote add origin <url>`, protected against "
+                         "force-pushes and deleting or moving tags); verdicts are filed once there is one. With several "
+                         "remotes, `remote:` in craft.yaml says which.")
     if not r.approved:
         raise CraftError("the problem statement has not been approved yet; verdicts come after `/craft-approve` and review.")
     inv = r.inv

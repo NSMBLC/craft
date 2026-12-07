@@ -41,9 +41,10 @@ boundary the state file had; the threat is an agent under pressure, not one forg
 - **A clean tree** is required for a verdict: what the evidence depends on must be committed.
 - **A protected remote** keeps the record: registration tags and verdict commits are pushed to a remote that
   refuses force-pushes and tag deletion, on any host (GitLab, Gitea, Forgejo, Bitbucket, GitHub, or a bare
-  repository with `receive.denyNonFastForwards` and `receive.denyDeletes`). The researcher names it in
-  `craft.yaml`; `verdict`, `status` and `/craft-close` compare local history with it, and a mismatch holds
-  the investigation.
+  repository with `receive.denyNonFastForwards` and `receive.denyDeletes`). It is the programme's own remote:
+  the branch's upstream, else `origin`, else the only remote; `remote:` in `craft.yaml` is needed only to pick
+  among several. CRAFT cannot check the protection itself; `init` and `status` say so. `verdict`, `status` and
+  `/craft-close` compare local history with it, and a mismatch holds the investigation.
 
 ## The record
 

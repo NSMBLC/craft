@@ -103,8 +103,8 @@ def git(root: Path, *args: str) -> str:
 
 
 def make_programme(base: Path) -> Craft:
-    """A CRAFT programme in a fresh git repository whose protected remote `vault` is a bare repository that
-    refuses non-fast-forward pushes and deletions."""
+    """A CRAFT programme in a fresh git repository whose remote `origin` is a bare repository that refuses
+    non-fast-forward pushes and deletions. craft.yaml names no remote: CRAFT finds `origin` itself."""
     vault = base / "vault.git"
     subprocess.run(["git", "init", "-q", "--bare", str(vault)], check=True)
     git(vault, "config", "receive.denyNonFastForwards", "true")
@@ -114,13 +114,10 @@ def make_programme(base: Path) -> Craft:
     git(root, "init", "-q")
     git(root, "config", "user.email", "researcher@example.org")
     git(root, "config", "user.name", "Researcher")
-    git(root, "remote", "add", "vault", str(vault))
+    git(root, "remote", "add", "origin", str(vault))
     c = Craft(root)
     r = c("init", "--path", str(root))
     assert r.code == 0, r.text
-    cfg = (root / "craft.yaml").read_text()
-    (root / "craft.yaml").write_text(cfg.replace("remote: ''", "remote: vault").replace('remote: ""', "remote: vault"))
-    c.commit("the researcher names the protected remote")
     c.vault = vault  # type: ignore[attr-defined]
     return c
 

@@ -45,7 +45,7 @@ def test_migration_is_the_researchers_and_writes_the_record_in_git(old: Craft):
     assert c.git("status", "--porcelain") == ""
     # the registration tag holds the snapshot 0.5 recorded, beside its clean round
     assert c.git("show", f"craft/inv-001/H1/reg-1:{INV}/hypotheses/H1.md") + "\n" == (inv / "hypotheses/H1.md").read_text()
-    assert "craft/inv-001/H1/reg-1" in c.git("ls-remote", "--tags", "vault")
+    assert "craft/inv-001/H1/reg-1" in c.git("ls-remote", "--tags", "origin")
     # the board reads it all back: nothing on hold, the verdict kept, H2 still in review, C2's evidence unjudged
     b = board(c)
     assert b["phase"] == "open" and b["holds"] == []

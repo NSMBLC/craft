@@ -17,6 +17,8 @@ def status_text(prog: Programme, remote: bool = True) -> str:
         c = verify.check(r, remote=remote)
         lines.append(registry.board_text(r, c.holds, verify.disclosures(r) if r.approved else {}))
         lines += [f"    Note: {n}." for n in c.notes]
+        if verify.remote_name(prog):
+            lines.append(f"    Remote: {verify.remote_name(prog)} (keeps the record; CRAFT cannot check its protection)")
     if len(ids) > 1:
         lines.append(f"Other folders under investigations/ ({', '.join(ids[1:])}): only one investigation is open at a "
                      "time; archive or remove the extra folders.")

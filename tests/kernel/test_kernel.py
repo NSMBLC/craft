@@ -125,7 +125,7 @@ def k(tmp_path_factory) -> Craft:
     git(root, "remote", "add", "vault", str(vault))
     r = c("init", "--path", str(root))
     assert r.code == 0, r.text
-    assert "none named yet" in r.text
+    assert "Remote: 'vault' keeps the record" in r.text and "cannot check its protection" in r.text  # the only remote
     cfg = (root / "craft.yaml").read_text()
     (root / "craft.yaml").write_text(cfg.replace('remote: ""', "remote: vault").replace("remote: ''", "remote: vault"))
     commit_all(root, "researcher names the protected remote")
@@ -291,3 +291,19 @@ def test_11_close_routes_to_memory_and_archives(k: Craft):
     assert r.code == 0, r.text
     assert "Every link resolves." in r.text
     assert k("new", "inv-002", "--topic", "index rebuild cost per corpus snapshot").code == 0
+
+
+def test_the_remote_is_found_without_naming_it(tmp_path):
+    from craft import git as g
+    root = tmp_path / "r"
+    root.mkdir()
+    git(root, "init", "-q")
+    assert g.default_remote(root) == ""
+    git(root, "remote", "add", "backup", str(tmp_path / "b.git"))
+    assert g.default_remote(root) == "backup"  # the only remote
+    git(root, "remote", "add", "origin", str(tmp_path / "o.git"))
+    assert g.default_remote(root) == "origin"
+    git(root, "remote", "add", "lab", str(tmp_path / "l.git"))
+    branch = git(root, "symbolic-ref", "--short", "HEAD")
+    git(root, "config", f"branch.{branch}.remote", "lab")
+    assert g.default_remote(root) == "lab"  # the branch's upstream wins

@@ -28,8 +28,10 @@ class Check:
 
 
 def remote_name(r_or_prog) -> str:
+    """The protected remote: `remote:` in craft.yaml when set (only needed with several remotes), else the
+    branch's upstream, `origin`, or the only remote."""
     prog = getattr(r_or_prog, "prog", r_or_prog)
-    return str(prog.config.get("remote") or "").strip()
+    return str(prog.config.get("remote") or "").strip() or git.default_remote(prog.root)
 
 
 def accepted(r: InvRecord) -> set[str]:
@@ -79,7 +81,8 @@ def check(r: InvRecord, remote: bool = True) -> Check:
                 c.holds.append(f"review round {rel} was changed after the referee wrote it ({rnd.tag.name})")
     name = remote_name(r)
     if not name:
-        c.notes.append("no protected remote is named in craft.yaml (`remote:`), so rewritten history cannot be detected")
+        c.notes.append("the repository has no remote (or several, and craft.yaml names none as `remote:`), so rewritten "
+                       "history cannot be detected")
     elif remote:
         theirs = git.remote_tags(root, name)
         if theirs is None:

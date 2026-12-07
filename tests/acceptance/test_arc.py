@@ -488,7 +488,7 @@ def test_15_clean_pass_registers(arc: Craft):
     assert (arc.root / at("review/H1/c1-round-2.json")).exists()
     # the registered criteria are the hypothesis as committed at the registration tag
     assert arc.git("show", f"craft/{INV}/H1/reg-1:{at('hypotheses/H1.md')}") + "\n" == HYP_FIXED_O2
-    assert f"craft/{INV}/H1/reg-1" in arc.git("ls-remote", "--tags", "vault")
+    assert f"craft/{INV}/H1/reg-1" in arc.git("ls-remote", "--tags", "origin")
     data = json.loads((arc.root / at("review/H1/c2-round-1.json")).read_text())
     assert data["no_blocking_objections"] is True and len(data["objections"]) == 2
     assert os.access(p, os.W_OK)  # registration records, it does not lock
@@ -511,7 +511,7 @@ def test_17_registered_record_is_never_edited(arc: Craft):
     reg = f"craft/{INV}/H1/reg-1"
     # the tag is CRAFT's: typed tag commands are refused...
     assert "4.6" in deny_reason(arc.hook("Bash", command=f"git tag -f {reg} HEAD"))
-    assert arc.hook("Bash", command=f"git push vault :refs/tags/{reg}").code == 2
+    assert arc.hook("Bash", command=f"git push origin :refs/tags/{reg}").code == 2
     # ...and a moved one is caught against the protected remote
     obj = arc.git("rev-parse", reg)
     arc.git("tag", "-f", "-a", reg, "-m", "{}", f"{reg}~1")
@@ -560,7 +560,7 @@ def test_20_verdict_at_1_4_against_registered_1_5_is_refuted(arc: Craft):
     assert fm["seeds"] == [1, 2, 3, 4, 5] and fm["run"]["commit"] and fm["run"]["command"]
     assert fm["registration"] == f"craft/{INV}/H1/reg-1" and fm["post_hoc"] is None
     assert any("uv.lock" in d for d in fm["disclosures"])
-    assert f"craft/{INV}/verdict/exp1/H1-C1-1" in arc.git("ls-remote", "--tags", "vault")
+    assert f"craft/{INV}/verdict/exp1/H1-C1-1" in arc.git("ls-remote", "--tags", "origin")
     # the label and the evidence it cites cannot be changed unseen
     original = ev.read_text()
     ev.write_text(original.replace("1.38", "1.58"))
@@ -763,7 +763,7 @@ def test_28_close_routes_mixed_outcome_and_open_threads(arc: Craft):
     assert arc.hook("Edit", file_path=str(arch / "hypotheses" / "H1.md"), old_string="a", new_string="b").code == 2
     assert findings[0]["lineage"]["verdict_file"].startswith(f"archive/{INV}/")
     assert arc.git("status", "--porcelain") == ""
-    assert f"craft/{INV}/closed" in arc.git("ls-remote", "--tags", "vault")
+    assert f"craft/{INV}/closed" in arc.git("ls-remote", "--tags", "origin")
     assert "ON HOLD" not in arc("status").out
 
 
@@ -797,8 +797,10 @@ def test_30_fresh_session_refutation_blocks_new_work(arc: Craft):
 @pytest.mark.checkpoint("8.7")
 def test_31_fresh_clone_verifies_and_still_detects_edits(arc: Craft, tmp_path):
     clone = tmp_path / "clone"
-    subprocess.run(["git", "clone", "-q", str(arc.root), str(clone)], check=True, capture_output=True)
-    subprocess.run(["git", "remote", "add", "vault", str(arc.vault)], cwd=clone, check=True)  # type: ignore[attr-defined]
+    branch = arc.git("symbolic-ref", "--short", "HEAD")
+    arc.git("push", "-q", "origin", branch)  # the researcher pushes their work; CRAFT pushes its tags
+    subprocess.run(["git", "clone", "-q", "-b", branch, str(arc.vault), str(clone)], check=True,  # type: ignore[attr-defined]
+                   capture_output=True)
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CRAFT_PROGRAMME")}
     r = subprocess.run([sys.executable, "-m", "craft.cli", "status"], cwd=clone, capture_output=True, text=True, env=env)
     assert r.returncode == 0 and "ON HOLD" not in r.stdout and f"Archived investigations: {INV}" in r.stdout, r.stdout + r.stderr

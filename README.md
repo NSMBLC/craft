@@ -46,7 +46,7 @@ uv tool upgrade craft-research                                        # or: the 
 cd ~/research/scaling-study && craft init    # reports "from X to Y" and what changed
 ```
 
-Coming from 0.5 with an investigation open: commit the programme, run `craft init`, name the protected
+Coming from 0.5 with an investigation open: commit the programme, run `craft init`, add and protect its
 remote (below), then run `craft migrate` once in your own terminal. It turns what 0.5 kept in `state.json`
 into commits and tags: the approval (if the statement is still the one you approved), each registration from
 its recorded snapshot, the review rounds and the verdicts. Evidence produced under 0.5 and not yet judged is
@@ -62,16 +62,19 @@ unless you set `referee.use_api_key: true`, in which case `craft review` says it
 ```
 mkdir ~/research/scaling-study && cd ~/research/scaling-study && git init
 craft init                                   # commits CRAFT's own files
-git remote add origin <url> && git push -u origin HEAD   # the remote you already use, if you have one
-echo "remote: origin" >> craft.yaml && git commit -am "protected remote"
+git remote add origin <url> && git push -u origin HEAD   # skip if the repository already has its remote
 claude                                       # open Claude Code here from now on
 ```
 
-The protected remote is not a second repository: it is the programme's own remote (usually `origin`), set
-to refuse rewritten history. CRAFT pushes its `craft/` tags there and checks them against it, so a tag
-deleted or moved locally is caught. Verdicts are refused until `remote:` names one.
+The record goes to the programme's own remote: the current branch's upstream, else `origin`, else the only
+remote. There is nothing to configure unless the repository has several remotes and none of those applies;
+then `remote: <name>` in `craft.yaml` says which. CRAFT pushes its `craft/` tags there and checks them against
+it, so a tag deleted or moved locally is caught. Verdicts are refused while the repository has no remote.
 
-On GitHub, add two rulesets under Settings → Rules → Rulesets, with no bypass list:
+A remote is not protected by default. Git, GitHub and GitLab all accept a force-push or a deleted or moved
+tag from anyone who can push, and the agent pushes with your credentials. CRAFT cannot check the
+protection from its side, so set it once on the host. On GitHub, add two rulesets under Settings → Rules →
+Rulesets, with no bypass list:
 
 - a **branch** ruleset on the default branch with *Block force pushes* and *Restrict deletions*;
 - a **tag** ruleset on the pattern `craft/**` with *Restrict updates* and *Restrict deletions* (leave

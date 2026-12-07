@@ -35,7 +35,7 @@ MEMORY_FILES = {
 DEFAULT_CONFIG = {
     "version": 1,
     "host": "claude-code",
-    "remote": "",  # the protected remote (refuses force-push and tag deletion) that keeps craft/ tags
+    "remote": "",  # only with several remotes: which one keeps craft/ tags (default: upstream, origin, or the only one)
     "lock_files": ["uv.lock", "poetry.lock", "requirements.txt", "requirements.lock", "environment.yml",
                    "conda-lock.yml", "pixi.lock", "Pipfile.lock", "Cargo.lock", "package-lock.json"],
     "referee": {
