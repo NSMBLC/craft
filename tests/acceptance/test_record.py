@@ -1010,6 +1010,25 @@ def test_a_blocking_flaw_is_named_in_sibling_hypotheses(programme: Craft):
     assert "a later referee found the same construction blocking: H2:O1 names H1 C1" in c("status").out
 
 
+def test_status_notes_record_files_git_has_not_committed(programme: Craft):
+    import subprocess
+
+    c = programme
+    inv = open_inv(c)
+    assert "Git:" not in c("status").out  # not a git repository: nothing to say
+    git = lambda *a: subprocess.run(["git", "-C", str(c.root), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                    capture_output=True, text=True, check=True)
+    git("init", "-q")
+    out = c("status").out
+    assert "Git: " in out and "of the record" in out and "are not committed" in out, out
+    git("add", "-A")
+    assert "are not committed" in c("status").out  # staged is not committed
+    git("commit", "-qm", "record")
+    assert "Git:" not in c("status").out
+    c.write(f"investigations/{inv}/notes.md", "scratch notes are not part of the record")
+    assert "Git:" not in c("status").out
+
+
 def test_a_partly_run_experiment_shows_as_started_with_its_last_output(programme: Craft):
     c = programme
     inv = open_inv(c)

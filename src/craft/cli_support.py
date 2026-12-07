@@ -111,9 +111,60 @@ def status_text(prog: Programme, inv_id: str | None = None) -> str:
     archived = prog.list_archived()
     if archived and not inv_id:
         lines.append(f"Archived investigations: {', '.join(archived)}")
+    if note := uncommitted_note(prog):
+        lines.append(note)
     if invs:
         lines.append("What each word means, and what happens to it at closure: /craft-glossary")
     return "\n".join(lines)
+
+
+def uncommitted_record(prog: Programme) -> list[Path]:
+    """CRAFT's record files that git does not hold as committed: memory, the archive, and each open
+    investigation's state and recorded files. Empty when the programme is not in a git repository (#67)."""
+    import subprocess
+
+    def git(*args: str) -> list[str] | None:
+        try:
+            r = subprocess.run(["git", "-C", str(prog.root), *args, "--", "memory", "archive", "investigations"],
+                               capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return [p for p in r.stdout.split("\0") if p] if r.returncode == 0 else None
+
+    pending: set[str] = set()
+    for args in (("ls-files", "-z", "--others"), ("ls-files", "-z", "--modified"),
+                 ("diff", "--cached", "--name-only", "-z", "--relative")):
+        got = git(*args)
+        if got is None:
+            return []  # not a git repository, or git is unavailable: nothing to say
+        pending.update(got)
+    record: set[str] = set()
+    for p in pending:
+        head = p.split("/", 1)[0]
+        if head in ("memory", "archive"):
+            record.add(p)
+    for i in prog.list_investigations():
+        try:
+            inv, st = load_context(prog, i)
+        except CraftError:
+            continue
+        base = inv.root.relative_to(prog.root).as_posix()
+        for rel in [*st.records, "state.json"]:
+            if f"{base}/{rel}" in pending:
+                record.add(f"{base}/{rel}")
+    return [prog.root / p for p in sorted(record) if (prog.root / p).exists()]
+
+
+def uncommitted_note(prog: Programme) -> str:
+    files = uncommitted_record(prog)
+    if not files:
+        return ""
+    import datetime
+
+    oldest = datetime.date.fromtimestamp(min(f.stat().st_mtime for f in files)).isoformat()
+    return (f"Git: {len(files)} file(s) of the record (state, evidence, verdicts, reviews, memory, archive) are not "
+            f"committed, the oldest written {oldest}. `craft verify` checks their hashes, but only a commit keeps them "
+            "if the working copy is lost.")
 
 
 RESEARCHER_HELP = """Your commands (type them as messages; CRAFT executes them before the agent sees them):
