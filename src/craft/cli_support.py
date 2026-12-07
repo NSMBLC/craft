@@ -23,6 +23,9 @@ def status_text(prog: Programme, remote: bool = True) -> str:
     archived = record.archived_ids(prog)
     if archived:
         lines.append(f"Archived investigations: {', '.join(archived)}")
+    for i in archived:
+        for h in verify.check(record.load(prog, i), remote=remote).holds:
+            lines.append(f"  ON HOLD, archive/{i}: {h} (the researcher looks, then restores it or accepts it)")
     if ids:
         lines.append(registry.LEGEND)
     return "\n".join(lines)

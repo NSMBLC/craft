@@ -59,6 +59,12 @@ def check(r: InvRecord, remote: bool = True) -> Check:
             c.holds.append(f"verdict file {v.file} ({v.tag.name}) is missing")
         elif then is not None and now != then:
             c.holds.append(f"verdict file {v.file} was edited after it was filed ({v.tag.name})")
+        ev = str(v.tag.data.get("evidence") or "")
+        if ev:
+            cited = git.show(root, v.tag.name, r.filed(ev))
+            ev_path = r.inv.root / ev
+            if cited is not None and (not ev_path.exists() or ev_path.read_text(encoding="utf-8") != cited):
+                c.holds.append(f"evidence {ev} changed after {v.tag.name} cited it")
     for hid, rec in r.hyps.items():
         for rnd in rec.rounds_all:
             rel = f"review/{hid}/c{rnd.cycle}-round-{rnd.n}.json"

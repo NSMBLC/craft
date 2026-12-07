@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +21,7 @@ ALL_CHECKPOINTS = [
     "6.1", "6.2", "6.3", "6.4", "6.5",
     "7.1", "7.2", "7.3", "7.4",
     "8.1", "8.2", "8.3", "8.4", "8.5", "8.6", "8.7",
-    "9.1", "9.2", "9.3", "9.4", "9.5", "9.6", "9.7", "9.8", "9.9", "9.10", "9.11", "9.12", "9.13", "9.14", "9.15", "9.16", "9.17", "9.18", "9.19", "9.20", "9.21", "9.22", "9.23", "9.24", "9.25",
+    "9.1", "9.2", "9.3", "9.4", "9.5", "9.6", "9.7", "9.8", "9.9", "9.11", "9.12", "9.13", "9.14", "9.15", "9.16", "9.17", "9.18", "9.19", "9.21", "9.22", "9.23", "9.24", "9.25",
 ]
 
 
@@ -77,6 +78,19 @@ class Craft:
         payload.setdefault("cwd", str(self.root))
         return self("hook", event, input=json.dumps(payload))
 
+    def git(self, *args: str) -> str:
+        return git(self.root, *args)
+
+    def commit(self, msg: str = "work") -> str:
+        """Commit everything, as the agent does before a verdict."""
+        git(self.root, "add", "-A")
+        if git(self.root, "status", "--porcelain"):
+            git(self.root, "commit", "-q", "-m", msg)
+        return git(self.root, "rev-parse", "HEAD")
+
+    def head(self) -> str:
+        return git(self.root, "rev-parse", "HEAD")
+
     def write(self, rel: str, text: str) -> Path:
         p = self.root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -84,14 +98,36 @@ class Craft:
         return p
 
 
-@pytest.fixture
-def programme(tmp_path: Path) -> Craft:
-    root = tmp_path / "prog"
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def make_programme(base: Path) -> Craft:
+    """A CRAFT programme in a fresh git repository whose protected remote `vault` is a bare repository that
+    refuses non-fast-forward pushes and deletions."""
+    vault = base / "vault.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(vault)], check=True)
+    git(vault, "config", "receive.denyNonFastForwards", "true")
+    git(vault, "config", "receive.denyDeletes", "true")
+    root = base / "prog"
     root.mkdir()
+    git(root, "init", "-q")
+    git(root, "config", "user.email", "researcher@example.org")
+    git(root, "config", "user.name", "Researcher")
+    git(root, "remote", "add", "vault", str(vault))
     c = Craft(root)
     r = c("init", "--path", str(root))
     assert r.code == 0, r.text
+    cfg = (root / "craft.yaml").read_text()
+    (root / "craft.yaml").write_text(cfg.replace("remote: ''", "remote: vault").replace('remote: ""', "remote: vault"))
+    c.commit("the researcher names the protected remote")
+    c.vault = vault  # type: ignore[attr-defined]
     return c
+
+
+@pytest.fixture
+def programme(tmp_path: Path) -> Craft:
+    return make_programme(tmp_path)
 
 
 def pytest_collection_modifyitems(config, items):
