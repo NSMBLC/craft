@@ -160,7 +160,7 @@ is not rebuilt without a field report.
 | 9.19 | How input data was derived is stated and shown to the referee | Keep | A derivation field in the plan; `data add` goes |
 | 9.20 | Literature carries to a new investigation by hash | Drop | The agent copies the entries; the map is validated afresh |
 | 9.21 | `closure.md` is validated so anomalies reach memory | Keep | Unchanged |
-| 9.22 | A kill-check verdict is not filed twice; a cited verdict that changed is caught | Convention | A kill criterion is judged like any criterion; one spanning several results cites them in its evidence |
-| 9.23 | Generated inputs are recorded by seeds; fetched inputs before the evidence that uses them | Gate | Seeds in the run record; fetched data committed before the evidence commit |
+| 9.22 | A kill-check verdict is not filed twice; a cited verdict that changed is caught | Convention | A kill criterion is judged like any criterion; one spanning several results lists them under `inputs` in its evidence. A listed verdict must be filed and unedited, and a later edit puts the investigation on hold; an unlisted one is not detected |
+| 9.23 | Generated inputs are recorded by seeds; fetched inputs before the evidence that uses them | Gate + convention | Gate: the run commit fixes generator code and environment. Convention: `run.seeds` and `inputs` are checked against the evidence and git only when the evidence declares them; the agent writes the evidence, so omitting them is not prevented |
 | 9.24 | An unregistered hypothesis can be renumbered with every reference | Convention | `git mv` plus a validator check that references resolve |
 | 9.25 | Kill criteria state how they are judged | Keep | Unchanged |

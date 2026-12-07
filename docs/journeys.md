@@ -292,11 +292,13 @@ the board lists each criterion that has evidence and no verdict, and closure nam
 criteria went unjudged. ✓9.18 Each recorded input says how it was built
 (sources, conversions, choices that could have gone the other way), and the referee reads it with the
 design, since data choices are analysis choices. ✓9.19 A kill criterion is judged like any
-criterion; one that spans several results ("under both encodings, …") cites each of them in its
-evidence, and `craft status` reports a cited verdict that no longer matches its commit. ✓9.22 Inputs generated from seeds are recorded by what
+criterion; one that spans several results ("under both encodings, …") lists each of them under
+`inputs` in its evidence, and `craft status` reports a cited verdict that no longer matches its commit. ✓9.22 Inputs generated from seeds are recorded by what
 determines them: the commit of the generator code and the environment, and the seeds in the run record;
-evidence may use only those seeds. An input the runner fetches just before use is committed by the run
-right after fetching, and evidence committed before it cannot cite it. ✓9.23
+evidence that lists its seeds may use only those. An input the runner fetches just before use is committed
+by the run right after fetching, and evidence that lists it but was committed before it is refused. The commit
+is gated; the seeds and inputs are checked only when the evidence declares them, since the agent writes the
+evidence and leaving them out cannot be prevented. ✓9.23
 
 Across a programme's investigations, open and archived, "H1" means many things, so every hypothesis is also `<investigation>/H<n>`:
 commands, plans and links accept it, memory records it, and `craft explain inv-001/H1` walks every
