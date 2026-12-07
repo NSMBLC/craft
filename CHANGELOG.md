@@ -5,6 +5,11 @@ changes behaviour (a command, flag or field, a new refusal or warning, a change 
 patch only fixes behaviour back to what was intended. Breaking changes are marked **Breaking**. After
 upgrading, run `craft init` at the root of each programme; it reports the version it refreshed from.
 
+## Unreleased
+
+- `craft status` notes, in a programme under git, how many files of the record (state, evidence, verdicts,
+  reviews, memory, archive) are not committed and when the oldest was written. A nudge, never a block (#67).
+
 ## 0.4.1 — 2026-12-06
 
 Fixes to the board's next step, misleading warnings and refusals, and kill-criterion ordering.
