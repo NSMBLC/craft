@@ -5,7 +5,10 @@ changes behaviour (a command, flag or field, a new refusal or warning, a change 
 patch only fixes behaviour back to what was intended. Breaking changes are marked **Breaking**. After
 upgrading, run `craft init` at the root of each programme; it reports the version it refreshed from.
 
-## Unreleased
+## 0.5.0 — 2026-12-06
+
+The board shows partly run experiments and uncommitted record files; environment changes can be proposed
+as one decision.
 
 - `craft status` notes, in a programme under git, how many files of the record (state, evidence, verdicts,
   reviews, memory, archive) are not committed and when the oldest was written. A nudge, never a block (#67).
