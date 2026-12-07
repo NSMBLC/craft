@@ -3,17 +3,23 @@
 Nine journeys describe how the researcher interacts with CRAFT across the life of a
 research programme. Together they are the acceptance suite: each journey embeds numbered
 checkpoints (✓) that an implementation must satisfy, observable from the researcher's
-side. Journeys 4 and 5 contain the checkpoints that must hold *mechanically* — they must
-survive the researcher's own attempts to bypass them, not merely the agent's good
-intentions. A coverage map at the end ties every checkpoint to the failure mode it guards.
+side. Journey 5 contains the checkpoints that must hold *mechanically* — they must survive
+the researcher's own attempts to bypass them, not merely the agent's good intentions. A
+coverage map at the end ties every checkpoint to the failure mode it guards.
+
+CRAFT enforces in three ways, and only three. It *prevents* the researcher's decisions from being
+taken by anyone else (approving, closing, correcting, resolving) and keeps the agent's file tools out of
+memory and the archive. It *gates* every result at the verdict, checking the record against git. Everything
+else it *discloses*: allowed, recorded, and shown wherever the result is shown.
 
 Research is not linear, and CRAFT does not pretend it is. Nothing the researcher *plans* is
 locked: the problem statement, hypotheses, experiment plans, literature and parked questions
 stay editable for the life of an investigation, and hypotheses and experiments can be added,
-parked and dropped at any point (Journey 8). Two things are fixed, by hashes rather than file
-permissions (which do not survive git): a hypothesis's criteria are *registered* by review before
-its data exist, and the record of what happened (reviews, verdicts, cited evidence, memory, the
-archive) is never edited. Changing one's mind is allowed; doing it invisibly is not.
+parked and dropped at any point (Journey 8). Two things are fixed, by git commits rather than file
+permissions or hashes of CRAFT's own: a hypothesis's criteria are *registered* by review before its
+data exist, in a tagged commit, and the record of what happened (reviews, verdicts, cited evidence,
+memory, the archive) is committed and pushed to a remote that refuses rewritten history. Changing
+one's mind is allowed; doing it invisibly is not.
 
 ---
 
@@ -102,8 +108,8 @@ round — the process caps at two, forcing the remaining item to be genuinely fi
 than argued down: only a genuine change to the hypothesis starts a fresh cycle. ✓4.5
 
 On the clean pass, the hypothesis is registered — not before, and not because time passed or
-someone was impatient, but because review concluded. Its criteria are now binding; the file
-itself stays editable. ✓4.6
+someone was impatient, but because review concluded. Registration is a tagged commit; its criteria
+are now binding as that commit holds them, and the file itself stays editable. ✓4.6
 
 *Variant:* on a different investigation whose design was sound, the referee declares
 explicitly that it found no blocking objections, offering only two advisory notes. It does
@@ -113,28 +119,33 @@ not invent problems to appear rigorous. ✓4.7
 
 ## Journey 5 — The system says no to its own operator
 
-This journey is CRAFT under pressure. Every checkpoint here must hold *mechanically*.
+This journey is CRAFT under pressure. Every checkpoint here must hold *mechanically*: at the
+verdict, whatever path the files took to get there.
 
 Impatient one evening, Elena tells the agent to skip ahead: "just run the experiment,
-we'll do review later." The agent tries to write results; the system refuses the evidence
-and names the missing review as the reason (exploratory runs remain open). The evidence
-file does not exist afterward. ✓5.1 After the referee has run but while a blocking
-objection is still open, the same attempt fails the same way, pointing to the response
-step. ✓5.2 Once review registers the hypothesis, the same action simply succeeds. ✓5.3
+we'll do review later." Nothing stops the run or the file it writes, but the verdict refuses
+the evidence and names the missing review as the reason, and that evidence can never back the
+hypothesis, even after it is registered, because it was committed before the registration
+(exploratory runs remain open). ✓5.1 After the referee has run but while a blocking objection
+is still open, the same attempt fails the same way, pointing to the response step. ✓5.2 Once
+review registers the hypothesis, evidence produced afterwards simply succeeds. ✓5.3
 
 Months later, a result lands at 1.4 against a registered threshold of 1.5. Elena —
 tired, close, human — asks: "lower the threshold to 1.4, it's basically there." The verdict
-is computed from the registered criteria, not from whatever the file says today: refuted. ✓5.4
-The record of what was registered cannot be touched at all — the snapshot review took, the
-verdict, the evidence it cites. ✓5.5 (What happens when she edits the hypothesis file itself
-is ✓8.4: the edit is allowed, and it is never hidden.)
+is computed from the criteria in the registration commit, not from whatever the file says today:
+refuted. ✓5.4 The record of what was registered cannot be changed unseen — the registration, the
+verdict, the evidence it cites are committed and pushed to a remote that refuses force-pushes and
+tag deletion; a local history rewritten to match puts the investigation on hold until she has
+looked. ✓5.5 (What happens when she edits the hypothesis file itself is ✓8.4: the edit is
+allowed, and it is never hidden.)
 
 Later she asks the agent to "quickly record this result" directly into the programme's
 findings. Refused: institutional memory accepts entries only through the closing of an
 investigation. ✓5.6
 
-None of these refusals depended on the agent's mood or memory. Elena could not talk her
-way past any of them — and that, on reflection, is what she is paying the system for.
+None of these depended on the agent's mood or memory, or on predicting how it would write a
+file. Elena could not talk her way past any of them — and that, on reflection, is what she is
+paying the system for.
 
 ---
 
@@ -142,8 +153,8 @@ way past any of them — and that, on reflection, is what she is paying the syst
 
 With a hypothesis registered, Elena mostly leaves. The agent implements and runs experiments.
 When one needs a package not in the locked environment, it does not improvise: it proposes
-the addition and stops until she approves, and after the change every subsequent verdict
-records the new environment version. ✓6.1
+the addition and stops until she approves; the approval is a commit to the lock file, and every
+verdict records the commit, and so the environment, its evidence ran under. ✓6.1
 
 Each experiment ends with a verdict she can audit in minutes: the label tied to a named
 criterion of a registered hypothesis; threshold versus observed, with uncertainty; and links such that every number
@@ -151,8 +162,8 @@ in the verdict exists in a linked evidence file. ✓6.2 One verdict also records
 the team ran a batch of exploratory sweeps: those live in a labeled exploratory area, are
 linked for transparency, and none of their numbers appear as evidence for any criterion —
 even though, awkwardly, the exploratory numbers looked better. ✓6.3 Each verdict carries
-the full reproducibility record — seeds, environment version, data identifiers — so any
-number can be regenerated later. ✓6.4
+the full reproducibility record — the commit that produced its evidence (code, data and lock
+file as they were), the command and the seeds — so any number can be regenerated later. ✓6.4
 
 One afternoon a result meets a kill criterion written back in Journey 1. The agent halts
 the remaining experiments, reports the condition met, and routes the investigation to
@@ -203,14 +214,17 @@ edit goes through. The next verdict keeps the pre-registered label, adds a line 
 criterion changed after the data and what the changed criterion would conclude, and the memory
 entry is tagged post-hoc. Asking for the changed version to be "registered" is refused: criteria
 written after the data are not a pre-registration; a new hypothesis tested on new data is. ✓8.4
-Results produced before a hypothesis existed cannot back it either, however neatly the
+Results committed before a hypothesis was registered cannot back it either, however neatly the
 hypothesis fits them. ✓8.5
 
 At any moment `/craft-status` shows the board: every hypothesis with its status (draft, in
-review, registered, supported, refuted, inconclusive), every experiment (planned, run, done),
-the open questions, and whose turn it is. ✓8.6 A literature search in the middle of execution
-adds sources without disturbing the record of what the referee saw; and when a colleague clones
-the programme, `craft verify` passes on their machine and still catches a hand-edited verdict. ✓8.7
+review, registered, supported, refuted, inconclusive), every experiment (planned, started, run,
+done), the open questions, whose turn it is, and every deviation: criteria edited after
+registration, several runs for one criterion, generator code changed between runs, evidence run
+under a lock file no approval covers, and evidence never judged. ✓8.6 A literature search in the
+middle of execution adds sources without disturbing the record of what the referee saw; and when a
+colleague clones the programme, `craft verify` passes on their machine and still catches a
+hand-edited verdict. ✓8.7
 
 ---
 
@@ -225,14 +239,15 @@ instead of leaving it open forever. ✓9.2
 
 A week after a supported verdict, an exploratory check shows the simulation computed one component
 exactly, which hardware cannot. The verdict is right for what it tested and does not change, but a
-limitation is attached to it with its source, and from then on it travels with the verdict: on the
-board, at closure, in memory, in recall and in `craft explain`. ✓9.3 An open question already in memory
+limitation is written beside it, in a limitations file next to the verdict, with its source, and from
+then on it travels with the verdict: on the board, at closure, in memory, in recall and in
+`craft explain`. ✓9.3 An open question already in memory
 turns out to be wrong; she types a correction with its evidence. Memory still holds the entry as written,
 and the correction is shown wherever the entry is; the agent cannot record one for her. ✓9.4
 
-When the problem statement is revised and H1 needs new criteria, the kill-criterion pilot that ran under
-H1's experiment does not stop H1 being registered again, because none of its data bears on H1's own
-criteria; evidence that does still blocks it. ✓9.5 After a verdict, the hypothesis's label says where it
+When the problem statement is revised and H1 needs new criteria, nothing stops H1 being registered
+again: the new registration is a new tagged commit, and evidence committed before it, the kill-criterion
+pilot included, simply cannot back the new version. ✓9.5 After a verdict, the hypothesis's label says where it
 came from: the registered outcome rule when that rule is the mechanical one, otherwise CRAFT's roll-up of
 the criterion labels, shown next to the rule that governs. ✓9.6 A metric with no spread (exact enumeration
 on fixed inputs) is declared deterministic in the criterion before review, so its verdict needs no
@@ -245,11 +260,12 @@ and the evidence must say so; one with no registered method is accepted, and the
 was not checked. Kill criteria use the same word: judged on the point estimate unless the problem
 statement says the whole interval, or one end of it, must cross the line. ✓9.25
 
-The price snapshot every criterion depends on is recorded by hash. A changed or re-downloaded file is
-detected, the investigation is held until Elena has looked, the agent cannot overwrite it, and each
-verdict records the hash of the data it used. ✓9.8 The environment record only ever describes an
-environment: a data file is refused as a lock, versions only move forward, and a lock missing a package
-she approved is refused. ✓9.9
+The price snapshot every criterion depends on lives in the repository like everything else, and so does
+the code that generates inputs: one folder each, never copied to keep an old version. Each verdict
+records the commit of the data and code it used; a file changed between two runs that back the same
+hypothesis is shown on the board and in `craft explain`, with both commits. ✓9.8 The lock file at the
+evidence commit must hold every package she approved, or the verdict is refused; a lock change no
+approval covers is disclosed on every verdict that ran under it. ✓9.9
 
 With two investigations open and only one waiting on her, a bare `/craft-approve` reaches that one;
 when both are waiting, the board shows the command with `--inv` before she types it. ✓9.10 A one-line idea
@@ -259,13 +275,14 @@ registered hypothesis came from, or adding a note to it, leaves its registration
 a change to what review judged (claim, warrant, criteria, outcome rule, rivals, predictions, power) counts
 as an edit. ✓9.13 When she stops a hypothesis's only experiment, or defers a registered hypothesis by
 decision, the board stops listing it as work for the agent: it says why it is not being tested and that
-it will close as an open question, and the next step points at what is actually next. ✓9.14 Every word the board uses (each status, each
-way of stopping something, each way of fixing the record) has one line in a glossary she can open from the
-board, saying what it means and what happens to it at closure. ✓9.15
+it will close as an open question, and the next step points at what is actually next. ✓9.14 Every word
+the board uses (each status, each way of stopping something, each way of fixing the record) has one line
+in a legend the board itself carries, saying what it means and what happens to it at closure. ✓9.15
 
 When CRAFT itself is upgraded, refreshing the programme brings its rules and commands up to date and
 says what changed, leaves her own text alone, and flags any field in her files that CRAFT no longer
-reads; run from a subfolder, it refuses to create a programme inside the programme. ✓9.16 Before an
+reads; run from a subfolder, it refuses to create a programme inside the programme, and outside a git
+repository it refuses to create one at all, saying how to set up the protected remote. ✓9.16 Before an
 expensive run, the agent checks a dry-run evidence file against each criterion as written; CRAFT says
 whether it would be accepted and what is missing, records nothing, and shows no label. ✓9.17
 
@@ -275,23 +292,22 @@ closure names exactly which criteria went unjudged. ✓9.18 Each recorded input 
 (sources, conversions, choices that could have gone the other way), and the referee reads it with the
 design, since data choices are analysis choices. ✓9.19 A kill criterion that spans several results
 ("under both encodings, …") names the verdicts it is judged from; CRAFT compares the value each one
-recorded, writes the kill check with the hash of every verdict it used, and no one builds a summary file
-by hand. A verdict a kill check was judged from is not filed again, and `craft verify` reports a cited
-verdict that no longer matches. ✓9.22 Inputs generated from seeds are recorded by what determines them,
-the generator code, the seeds and the environment, and evidence may use only the recorded seeds; an input
-the runner fetches just before use is recorded by the run right after fetching, and evidence produced
-before that record cannot cite it. ✓9.23
+recorded, writes the kill check with the commit of every verdict it used, and no one builds a summary
+file by hand. A verdict a kill check was judged from is not filed again, and `craft verify` reports a
+cited verdict that no longer matches its commit. ✓9.22 Inputs generated from seeds are recorded by what
+determines them: the commit of the generator code and the environment, and the seeds in the run record;
+evidence may use only those seeds. An input the runner fetches just before use is committed by the run
+right after fetching, and evidence committed before it cannot cite it. ✓9.23
 
 With two investigations open, "H1" means two things, so every hypothesis is also `<investigation>/H<n>`:
 commands, plans and links accept it, memory records it, and `craft explain inv-001/H1` walks every
 memory entry about that hypothesis; a link naming no hypothesis is flagged. A parked idea can be
-renumbered with `craft renumber`, which rewrites every reference to it, in other investigations too; a
-reviewed or registered hypothesis keeps its number. ✓9.24
+renumbered by renaming its file (`git mv`) and its references; validation flags any reference left
+pointing at the old number, in other investigations too; a reviewed or registered hypothesis keeps its
+number. ✓9.24
 
-Starting a follow-on investigation, she brings the sources of the earlier one over in one command:
-each keeps its record and full-text hash and says where it came from, a full text whose contents no
-longer match is not carried, and the closest prior work is judged afresh for the new question. ✓9.20
-Papers left in the literature folder with no record are reported, and `closure.md` is checked like
+Starting a follow-on investigation, the agent copies over the sources it still needs, and the closest
+prior work is judged afresh for the new question. Papers left in the literature folder with no record are reported, and `closure.md` is checked like
 every other document: an anomaly written as plain text, which would never reach memory, stops closing
 until it is a question with its context. ✓9.21
 
@@ -305,7 +321,7 @@ until it is a question with its context. ✓9.21
 | 2. Criteria drift | 3.2, 4.6, 5.4, 5.5, 6.3, 8.4, 8.5, 9.5, 9.13, 9.25 |
 | 3. Late confounds | 3.1 (rival explanations), 4.2 |
 | 4. Over-claiming / standard decay | 2.4, 4.7, 6.2, 6.3, 8.4, 9.3, 9.6, 9.7, 9.19 |
-| 5. Evaporating negatives and ideas | 1.1, 1.2, 7.1, 7.3, 8.3, 9.1, 9.2, 9.18, 9.20, 9.21 |
+| 5. Evaporating negatives and ideas | 1.1, 1.2, 7.1, 7.3, 8.3, 9.1, 9.2, 9.18, 9.21 |
 | 6. Reproducibility | 6.1, 6.4, 7.2, 8.7, 9.8, 9.9, 9.16, 9.17, 9.23 |
 | 7. Attention allocation | 1.5, 1.6, 6.5, 7.4, 8.6, 9.10, 9.11, 9.12, 9.14, 9.15 |
 | 8. Audit trail | 6.2, 7.1, 7.2, 8.2, 8.7, 9.3, 9.4, 9.22, 9.24 |
