@@ -12,6 +12,8 @@ upgrading, run `craft init` at the root of each programme; it reports the versio
   not a wait on the researcher (#60).
 - The playbook tells the agent to order a pilot so its kill criteria are run and judged first, before any
   other work (#63).
+- Fractions and dates in `derived_from` ("6/6 solves hit maxiter", "25/10/2026") are no longer warned about
+  as missing files (#66).
 
 ## 0.4.0 — 2026-12-04
 

@@ -91,6 +91,8 @@ def unresolved_refs(prog, inv: InvestigationPaths, text: str) -> list[str]:
         rel = m.group(1)
         if _ANY_HYP_RE.fullmatch(rel):
             continue  # `inv-001/H1` is a hypothesis reference, checked below
+        if re.fullmatch(r"[\d./-]+", rel):
+            continue  # prose, not a path: a fraction ("6/6 solves") or a date ("25/10/2026") (#66)
         if not any((root / rel).exists() for root in (inv.root, prog.root)):
             out.append(m.group(0))
     text = _PATH_RE.sub(lambda m: m.group(0) if _ANY_HYP_RE.fullmatch(m.group(1)) else " ", text)

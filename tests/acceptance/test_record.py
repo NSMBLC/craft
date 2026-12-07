@@ -861,6 +861,10 @@ def test_hypotheses_have_programme_wide_identity_and_can_be_renumbered(programme
     out = c("validate", "--inv", inv).out
     assert "names hypotheses/" not in out and "names experiments/" not in out, out
     assert "derived_from names notes/missing.md, which is no file in the investigation or the programme" in out, out
+    # fractions and dates in prose are not paths (#66)
+    c.write(f"{h}/H6.md", "---\nclaim: another follow-up\nderived_from: 6/6 solves hit maxiter on 25/10/2026 in run 1.5/2\n---\n")
+    out = c("validate", "--inv", inv).out
+    assert "names 6/6" not in out and "names 25/10" not in out and "names 1.5/2" not in out, out
     r = c("validate", "inv-001/H1", "--inv", "inv-002")
     assert r.code != 0 and "is a hypothesis of inv-001" in r.err
     r = c("renumber", "H1", "H5", "--inv", inv)
