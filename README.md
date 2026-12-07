@@ -62,13 +62,24 @@ unless you set `referee.use_api_key: true`, in which case `craft review` says it
 ```
 mkdir ~/research/scaling-study && cd ~/research/scaling-study && git init
 craft init                                   # commits CRAFT's own files
-git remote add vault <url>                   # a remote that refuses force-pushes and tag deletion
-echo "remote: vault" >> craft.yaml && git commit -am "protected remote"
+git remote add origin <url> && git push -u origin HEAD   # the remote you already use, if you have one
+echo "remote: origin" >> craft.yaml && git commit -am "protected remote"
 claude                                       # open Claude Code here from now on
 ```
 
-The protected remote can be any git host: a bare repository with `receive.denyNonFastForwards` and
-`receive.denyDeletes`, or a hosted one with tag protection. Verdicts are refused until one is named.
+The protected remote is not a second repository: it is the programme's own remote (usually `origin`), set
+to refuse rewritten history. CRAFT pushes its `craft/` tags there and checks them against it, so a tag
+deleted or moved locally is caught. Verdicts are refused until `remote:` names one.
+
+On GitHub, add two rulesets under Settings → Rules → Rulesets, with no bypass list:
+
+- a **branch** ruleset on the default branch with *Block force pushes* and *Restrict deletions*;
+- a **tag** ruleset on the pattern `craft/**` with *Restrict updates* and *Restrict deletions* (leave
+  creations allowed: CRAFT creates and pushes these tags).
+
+Other hosts have the same settings under other names (GitLab: protected branches and protected tags). A
+self-hosted bare repository needs `git config receive.denyNonFastForwards true` and
+`git config receive.denyDeletes true`.
 
 `craft init` creates `craft.yaml`, `memory/`, `archive/`, `investigations/`, and installs the Claude Code
 adapter: `.claude/settings.json` (hooks and deny rules), a `CLAUDE.md` block with the agent playbook, and the
