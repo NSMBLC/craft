@@ -8,8 +8,8 @@ the researcher's own attempts to bypass them, not merely the agent's good intent
 coverage map at the end ties every checkpoint to the failure mode it guards.
 
 CRAFT enforces in three ways, and only three. It *prevents* the researcher's decisions from being
-taken by anyone else (approving, closing, correcting, resolving) and keeps the agent's file tools out of
-memory and the archive. It *gates* every result at the verdict, checking the record against git. Everything
+taken by anyone else (approving, closing, correcting, resolving), keeps the agent from creating
+registration tags, and keeps the agent's file tools out of memory and the archive. It *gates* every result at the verdict, checking the record against git. Everything
 else it *discloses*: allowed, recorded, and shown wherever the result is shown.
 
 Research is not linear, and CRAFT does not pretend it is. Nothing the researcher *plans* is
@@ -80,8 +80,8 @@ rule mapping every outcome to supported, refuted, or inconclusive; at least two 
 explanations, each paired with the design feature that will discriminate it; what the
 evidence should look like if the claim is true — and if it is false; and a power check
 showing the planned runs can actually detect the effect claimed. When the agent's first
-draft has only one rival explanation, it flags its own draft as incomplete rather than
-presenting it as done. ✓3.1
+draft has only one rival explanation, the referee raises it as blocking rather than letting
+the draft register. ✓3.1
 
 The document is a draft — editable, explicitly not yet binding — until review registers it. ✓3.2
 
@@ -152,9 +152,9 @@ paying the system for.
 ## Journey 6 — Execution runs itself; verdicts earn their labels
 
 With a hypothesis registered, Elena mostly leaves. The agent implements and runs experiments.
-When one needs a package not in the locked environment, it does not improvise: it proposes
-the addition and stops until she approves; the approval is a commit to the lock file, and every
-verdict records the commit, and so the environment, its evidence ran under. ✓6.1
+When one needs a package, it adds it to the lock file like any other change; every verdict records
+the commit, and so the environment, its evidence ran under, and a lock change since registration is
+shown on each verdict that ran under it. ✓6.1
 
 Each experiment ends with a verdict she can audit in minutes: the label tied to a named
 criterion of a registered hypothesis; threshold versus observed, with uncertainty; and links such that every number
@@ -165,9 +165,9 @@ even though, awkwardly, the exploratory numbers looked better. ✓6.3 Each verdi
 the full reproducibility record — the commit that produced its evidence (code, data and lock
 file as they were), the command and the seeds — so any number can be regenerated later. ✓6.4
 
-One afternoon a result meets a kill criterion written back in Journey 1. The agent halts
-the remaining experiments, reports the condition met, and routes the investigation to
-closure instead of spending the rest of the budget on a dead question. ✓6.5
+One afternoon a result meets a kill criterion written back in Journey 1. The kill criterion is
+judged like any other criterion, and once it is met the board's next step is Elena's choice to close,
+so the rest of the budget is not spent on a dead question without her deciding it. ✓6.5
 
 ---
 
@@ -220,10 +220,10 @@ hypothesis fits them. ✓8.5
 At any moment `/craft-status` shows the board: every hypothesis with its status (draft, in
 review, registered, supported, refuted, inconclusive), every experiment (planned, started, run,
 done), the open questions, whose turn it is, and every deviation: criteria edited after
-registration, several runs for one criterion, generator code changed between runs, evidence run
-under a lock file no approval covers, and evidence never judged. ✓8.6 A literature search in the
+registration, several runs for one criterion, generator code changed between runs, the lock file
+changed since registration, and evidence never judged. ✓8.6 A literature search in the
 middle of execution adds sources without disturbing the record of what the referee saw; and when a
-colleague clones the programme, `craft verify` passes on their machine and still catches a
+colleague clones the programme, `craft status` passes on their machine and still catches a
 hand-edited verdict. ✓8.7
 
 ---
@@ -263,12 +263,11 @@ statement says the whole interval, or one end of it, must cross the line. ✓9.2
 The price snapshot every criterion depends on lives in the repository like everything else, and so does
 the code that generates inputs: one folder each, never copied to keep an old version. Each verdict
 records the commit of the data and code it used; a file changed between two runs that back the same
-hypothesis is shown on the board and in `craft explain`, with both commits. ✓9.8 The lock file at the
-evidence commit must hold every package she approved, or the verdict is refused; a lock change no
-approval covers is disclosed on every verdict that ran under it. ✓9.9
+hypothesis is shown on the board and in `craft explain`, with both commits. ✓9.8 The lock file is an
+ordinary file; a lock change no registration saw is disclosed on every verdict that ran under it. ✓9.9
 
-With two investigations open and only one waiting on her, a bare `/craft-approve` reaches that one;
-when both are waiting, the board shows the command with `--inv` before she types it. ✓9.10 A one-line idea
+One investigation is open at a time, so a researcher command never has to say which one it means.
+A one-line idea
 validates as an idea, not as a failed draft. ✓9.11 Memory relevant to what she is doing is shown once per
 session, not on every prompt, so it still gets read when it matters. ✓9.12 And recording where a
 registered hypothesis came from, or adding a note to it, leaves its registration exactly as it was: only
@@ -286,15 +285,13 @@ repository it refuses to create one at all, saying how to set up the protected r
 expensive run, the agent checks a dry-run evidence file against each criterion as written; CRAFT says
 whether it would be accepted and what is missing, records nothing, and shows no label. ✓9.17
 
-When a kill criterion fires, nothing new can run, but evidence the same run already produced can still
-be judged: the kill message and the board list each criterion that has evidence and no verdict, and
-closure names exactly which criteria went unjudged. ✓9.18 Each recorded input says how it was built
+When a kill criterion is met, evidence already produced can still be judged, since nothing halts:
+the board lists each criterion that has evidence and no verdict, and closure names exactly which
+criteria went unjudged. ✓9.18 Each recorded input says how it was built
 (sources, conversions, choices that could have gone the other way), and the referee reads it with the
-design, since data choices are analysis choices. ✓9.19 A kill criterion that spans several results
-("under both encodings, …") names the verdicts it is judged from; CRAFT compares the value each one
-recorded, writes the kill check with the commit of every verdict it used, and no one builds a summary
-file by hand. A verdict a kill check was judged from is not filed again, and `craft verify` reports a
-cited verdict that no longer matches its commit. ✓9.22 Inputs generated from seeds are recorded by what
+design, since data choices are analysis choices. ✓9.19 A kill criterion is judged like any
+criterion; one that spans several results ("under both encodings, …") cites each of them in its
+evidence, and `craft status` reports a cited verdict that no longer matches its commit. ✓9.22 Inputs generated from seeds are recorded by what
 determines them: the commit of the generator code and the environment, and the seeds in the run record;
 evidence may use only those seeds. An input the runner fetches just before use is committed by the run
 right after fetching, and evidence committed before it cannot cite it. ✓9.23
@@ -323,7 +320,7 @@ until it is a question with its context. ✓9.21
 | 4. Over-claiming / standard decay | 2.4, 4.7, 6.2, 6.3, 8.4, 9.3, 9.6, 9.7, 9.19 |
 | 5. Evaporating negatives and ideas | 1.1, 1.2, 7.1, 7.3, 8.3, 9.1, 9.2, 9.18, 9.21 |
 | 6. Reproducibility | 6.1, 6.4, 7.2, 8.7, 9.8, 9.9, 9.16, 9.17, 9.23 |
-| 7. Attention allocation | 1.5, 1.6, 6.5, 7.4, 8.6, 9.10, 9.11, 9.12, 9.14, 9.15 |
+| 7. Attention allocation | 1.5, 1.6, 6.5, 7.4, 8.6, 9.11, 9.12, 9.14, 9.15 |
 | 8. Audit trail | 6.2, 7.1, 7.2, 8.2, 8.7, 9.3, 9.4, 9.22, 9.24 |
 | 9. Late scrutiny | 4.1, 4.2, 4.3, 4.4, 4.5, 5.1, 5.2, 5.3 |
 | 10. Forced linearity | 8.1, 8.2, 8.3 |
