@@ -945,18 +945,20 @@ def lock(files: list[Path] = typer.Argument(..., help="Lock file(s) to record (u
 
 
 @app.command()
-def propose(what: str = typer.Argument(..., help="package (add one) | remove (a package or a recorded lock file)"),
-            name: str = typer.Argument(..., help="Package (and version) to add, or the package or lock file to remove."),
+def propose(what: str = typer.Argument(..., help="package (add one or several) | remove (a package or a recorded lock file) | python (change the interpreter)"),
+            names: list[str] = typer.Argument(..., help="Packages (and versions) to add; or the package or lock file to remove; or the interpreter version."),
             reason: str = typer.Option(..., "--reason"), inv_id: Optional[str] = INV_OPT) -> None:
-    """Propose adding a package to the locked environment, or removing one (or a whole lock file); execution halts until the researcher decides."""
-    if what not in ("package", "remove"):
-        raise CraftError("`craft propose package <name> --reason ...` adds a package; "
-                         "`craft propose remove <package or lock file> --reason ...` removes one")
+    """Propose an environment change: add packages, remove one (or a whole lock file), or change the interpreter; execution halts until the researcher decides."""
+    if what not in ("package", "remove", "python"):
+        raise CraftError("`craft propose package <name>... --reason ...` adds packages (one or several, as one decision); "
+                         "`craft propose remove <package or lock file> --reason ...` removes one; "
+                         "`craft propose python <version> --reason ...` changes the interpreter")
     prog, inv, state = _ctx(inv_id)
-    prop = envlock.propose(inv, state, name, reason, action="add" if what == "package" else "remove")
+    action = {"package": "add", "remove": "remove", "python": "interpreter"}[what]
+    prop = envlock.propose(inv, state, names, reason, action=action)
     state.save(inv.root)
     approve_cmd = decision_cmd(prog, state.id, "/craft-approve")
-    if prop["action"] != "add":
+    if prop["action"] in ("remove", "remove-file"):
         kept = [f for f in envlock.recorded_files(state) if f != prop["package"]]
         approve_cmd += "".join(f" --lock {f}" for f in kept) if kept else ""
         echo(f"Resolve the lock files without {prop['package']} first; the researcher's approval records them."

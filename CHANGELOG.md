@@ -5,6 +5,12 @@ changes behaviour (a command, flag or field, a new refusal or warning, a change 
 patch only fixes behaviour back to what was intended. Breaking changes are marked **Breaking**. After
 upgrading, run `craft init` at the root of each programme; it reports the version it refreshed from.
 
+## Unreleased
+
+- `craft propose package numpy scipy pandas --reason ...` proposes several packages as one decision, and
+  `craft propose python <version> --reason ...` proposes an interpreter change; both halt verdicts until the
+  researcher decides, and the approval records every package or the interpreter in the environment history (#3).
+
 ## 0.4.1 — 2026-12-06
 
 Fixes to the board's next step, misleading warnings and refusals, and kill-criterion ordering.
