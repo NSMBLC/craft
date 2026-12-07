@@ -1,6 +1,6 @@
 ---
 name: craft-explain
-description: Walk a finding's evidence chain: claim, criterion, observed result, files, with every link checked.
+description: Walk a finding's evidence chain: claim, criterion, observed result, files and commits, with every link checked against git.
 ---
 
 Usage: `/craft-explain <entry-id>` (e.g. F-0001, R-0002)

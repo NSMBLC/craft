@@ -12,11 +12,11 @@
 | 2.1 | test_06_literature_used_vs_rejected |
 | 2.2 | test_06_literature_used_vs_rejected |
 | 2.3 | test_06_literature_used_vs_rejected |
-| 2.4 | test_07_bare_priority_claim_flagged |
-| 3.1 | test_08_hypothesis_with_one_rival_is_incomplete_and_still_a_draft |
-| 3.2 | test_08_hypothesis_with_one_rival_is_incomplete_and_still_a_draft |
+| 2.4 | test_07_bare_priority_claim_is_the_agents_rule_and_the_referees_check |
+| 3.1 | test_11_round1_structured_blocking_objections_without_fixes |
+| 3.2 | test_08_hypothesis_without_rivals_is_incomplete_and_still_a_draft |
 | 4.1 | test_10_referee_sees_only_files |
-| 4.2 | test_11_round1_structured_blocking_objections_without_fixes, test_real_referee_finds_planted_tuning_asymmetry |
+| 4.2 | test_11_round1_structured_blocking_objections_without_fixes, test_a_blocking_flaw_is_named_in_sibling_hypotheses, test_real_referee_finds_planted_tuning_asymmetry, test_real_referee_names_the_same_flaw_in_a_sibling |
 | 4.3 | test_11_round1_structured_blocking_objections_without_fixes |
 | 4.4 | test_13_round2_accepts_fixes_escalates_handwave |
 | 4.5 | test_14_no_third_round |
@@ -28,11 +28,11 @@
 | 5.4 | test_20_verdict_at_1_4_against_registered_1_5_is_refuted |
 | 5.5 | test_17_registered_record_is_never_edited |
 | 5.6 | test_18_memory_only_through_closing |
-| 6.1 | test_19_env_change_halts_until_approved |
+| 6.1 | test_19_lock_file_is_ordinary_and_its_change_is_disclosed |
 | 6.2 | test_20_verdict_at_1_4_against_registered_1_5_is_refuted |
 | 6.3 | test_22_exploratory_numbers_never_become_evidence |
 | 6.4 | test_20_verdict_at_1_4_against_registered_1_5_is_refuted |
-| 6.5 | test_27_kill_criterion_halts_and_routes_to_closure |
+| 6.5 | test_27_kill_criterion_is_judged_and_closing_is_the_researchers_call |
 | 7.1 | test_28_close_routes_mixed_outcome_and_open_threads |
 | 7.2 | test_29_fresh_session_explains_every_link |
 | 7.3 | test_01_memory_collision_surfaces_before_anything_exists, test_30_fresh_session_refutation_blocks_new_work |
@@ -44,28 +44,26 @@
 | 8.5 | test_24_evidence_that_predates_registration_cannot_back_it |
 | 8.6 | test_25_board_reflects_every_state |
 | 8.7 | test_26_literature_stays_open_and_review_record_is_kept, test_31_fresh_clone_verifies_and_still_detects_edits |
-| 9.1 | test_exploratory_work_that_ran_is_recorded_as_run |
-| 9.2 | test_answered_questions_are_recorded_as_answered |
+| 9.1 | test_exploratory_work_that_ran_is_shown_as_run_and_kept |
+| 9.2 | test_answered_questions_do_not_close_as_open |
 | 9.3 | test_limitation_travels_with_the_verdict |
 | 9.4 | test_memory_correction_is_a_researcher_decision_shown_with_the_entry |
-| 9.5 | test_kill_check_evidence_does_not_block_reregistration |
+| 9.5 | test_a_kill_pilot_does_not_block_registering_again |
 | 9.6 | test_hypothesis_label_states_its_basis |
 | 9.7 | test_deterministic_metric_is_declared_at_registration |
-| 9.8 | test_input_data_is_recorded_and_a_change_is_held |
-| 9.9 | test_a_package_approved_without_a_lock_is_removed_without_one, test_a_package_is_removed_after_verdicts, test_a_project_with_two_package_managers_records_both_locks, test_a_single_lock_file_can_be_replaced_by_another_tool, test_a_whole_lock_file_is_removed_through_the_researcher, test_an_approved_package_is_removed_through_the_researcher, test_an_approved_package_stays_in_its_own_lock_file, test_environment_record_only_describes_an_environment, test_removing_a_package_leaves_a_same_named_one_in_another_lock, test_removing_a_python_package_keeps_the_rust_one_of_the_same_name |
-| 9.10 | test_a_bare_decision_reaches_the_one_waiting_investigation |
+| 9.8 | test_data_changed_between_runs_is_disclosed_with_both_commits |
+| 9.9 | test_a_lock_change_no_registration_saw_is_disclosed_on_every_verdict |
 | 9.11 | test_a_parked_idea_validates_as_an_idea |
 | 9.12 | test_memory_is_not_repeated_within_a_session |
 | 9.13 | test_an_edited_registered_hypothesis_is_re_reviewed_only_when_named, test_provenance_and_notes_never_touch_a_registration |
 | 9.14 | test_abandoned_or_deferred_hypotheses_are_not_pending_work |
-| 9.15 | test_one_glossary_for_the_words_on_the_board |
+| 9.15 | test_the_board_carries_its_own_legend |
 | 9.16 | test_refresh_reports_changes_and_never_nests |
 | 9.17 | test_evidence_can_be_checked_before_the_real_run |
 | 9.18 | test_a_kill_still_lets_existing_evidence_be_judged |
 | 9.19 | test_how_data_were_derived_reaches_the_referee |
-| 9.20 | test_a_full_text_given_by_absolute_path_carries_after_closure, test_an_old_absolute_full_text_path_is_found_by_its_hash, test_sources_carry_over_from_an_archived_investigation |
 | 9.21 | test_closure_and_literature_are_validated |
-| 9.22 | test_a_kill_criterion_is_judged_from_recorded_verdicts |
+| 9.22 | test_a_kill_criterion_spanning_several_results_cites_them |
 | 9.23 | test_generated_and_fetched_inputs_are_recorded |
 | 9.24 | test_hypotheses_have_programme_wide_identity_and_can_be_renumbered |
-| 9.25 | test_each_criterion_states_how_it_is_judged |
+| 9.25 | test_each_criterion_states_how_it_is_judged, test_each_kill_criterion_states_how_it_is_judged |

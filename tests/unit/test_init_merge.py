@@ -1,10 +1,19 @@
 import json
+import subprocess
+
+
+def repo(tmp_path):
+    root = tmp_path / "p"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
+        subprocess.run(["git", "-C", str(root), "config", k, v], check=True)
+    return root
 
 
 def test_init_strips_stale_write_rules_and_is_idempotent(tmp_path):
     from tests.conftest import Craft
-    root = tmp_path / "p"
-    root.mkdir()
+    root = repo(tmp_path)
     (root / ".claude").mkdir()
     (root / ".claude" / "settings.json").write_text(json.dumps({
         "permissions": {"deny": ["Write(./memory/**)", "Edit(./memory/**)", "Bash(rm -rf *)"]},
@@ -25,8 +34,7 @@ def test_init_strips_stale_write_rules_and_is_idempotent(tmp_path):
 
 def test_init_refreshes_claude_md_block_but_keeps_user_text(tmp_path):
     from tests.conftest import Craft
-    root = tmp_path / "p"
-    root.mkdir()
+    root = repo(tmp_path)
     (root / "CLAUDE.md").write_text("# My notes\nkeep me\n\n<!-- craft:begin -->\nold playbook\n<!-- craft:end -->\n\n# After\nalso keep\n")
     c = Craft(root)
     r = c("init", "--path", str(root))
@@ -39,10 +47,10 @@ def test_init_refreshes_claude_md_block_but_keeps_user_text(tmp_path):
 
 def test_init_installs_decision_skills(tmp_path):
     from tests.conftest import Craft
-    root = tmp_path / "p"; root.mkdir()
+    root = repo(tmp_path)
     c = Craft(root)
     assert c("init", "--path", str(root)).code == 0
-    for name in ("craft", "craft-approve", "craft-reject", "craft-close", "craft-reopen", "craft-resolve", "craft-status", "craft-help", "craft-decisions", "craft-explain"):
+    for name in ("craft", "craft-approve", "craft-close", "craft-resolve", "craft-correct", "craft-status", "craft-explain"):
         assert (root / ".claude" / "skills" / name / "SKILL.md").exists(), name
     assert "nothing to do" in c("init", "--path", str(root)).out
 
@@ -50,8 +58,7 @@ def test_init_installs_decision_skills(tmp_path):
 def test_init_stamps_the_version_and_reports_where_it_came_from(tmp_path):
     from craft import __version__
     from tests.conftest import Craft
-    root = tmp_path / "p"
-    root.mkdir()
+    root = repo(tmp_path)
     c = Craft(root)
     assert c("--version").out.strip() == f"craft {__version__}"
     assert c("init", "--path", str(root)).code == 0

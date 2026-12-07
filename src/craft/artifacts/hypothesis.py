@@ -36,8 +36,6 @@ def validate_hypothesis(path: Path, drafting: bool = True) -> Validation:
         sentences = [s for s in re.split(r"(?<=[.!?])\s+", str(claim).strip()) if s]
         if len(sentences) > 1:
             v.error("claim", f"{len(sentences)} sentences; state exactly one falsifiable claim")
-        if re.search(r"\b(may|might|could|possibly|perhaps)\b", str(claim), re.I):
-            v.warn("claim", "hedged wording (may/might/could) weakens falsifiability")
 
     if not nonempty(fm.get("warrant")):
         v.error("warrant", "missing — explain why the planned evidence bears on the claim")
@@ -99,9 +97,9 @@ def validate_hypothesis(path: Path, drafting: bool = True) -> Validation:
                     "(all criteria supported -> supported; any refuted -> refuted; otherwise inconclusive)")
 
     rivals = fm.get("rivals")
-    if not isinstance(rivals, list) or len(rivals) < 2:
-        n = len(rivals) if isinstance(rivals, list) else 0
-        v.error("rivals", f"{n} rival explanation(s); at least two are required, each with the design feature that discriminates it")
+    if not isinstance(rivals, list) or not rivals:
+        v.error("rivals", "missing — rival explanations, each with the design feature that discriminates it "
+                "(the referee judges whether they are enough)")
     else:
         for i, r in enumerate(rivals):
             if not isinstance(r, dict) or not nonempty(r.get("explanation")):

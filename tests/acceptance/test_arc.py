@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
-import time
 import sys
 from pathlib import Path
 
@@ -18,7 +18,8 @@ import pytest
 from craft.util import read_jsonl, sha256_file, split_frontmatter
 
 from .fake_referee import CYCLE_1, CYCLE_2, PRESCRIPTIVE
-from ..conftest import Craft
+from ..conftest import Craft, make_programme
+
 
 pytestmark = pytest.mark.usefixtures("arc")
 
@@ -112,35 +113,6 @@ HYP_FIXED_O2 = HYP_FIXED_O1.replace(
 )
 
 
-@pytest.fixture(scope="module")
-def arc(tmp_path_factory) -> Craft:
-    root = tmp_path_factory.mktemp("arc") / "prog"
-    root.mkdir()
-    c = Craft(root)
-    assert c("init", "--path", str(root)).code == 0
-    # seed memory as if an investigation was refuted eight months ago
-    from craft import memory as mem
-    from craft.paths import Programme
-    from craft.util import append_jsonl
-    prog = Programme(root)
-    append_jsonl(prog.memory_file("refuted"), {
-        "id": "R-0001", "claim": "method A's accuracy advantage over baseline B holds on inputs larger than 1e6 tokens",
-        "investigation": "inv-000", "closed": "2026-01-14T10:00:00+00:00", "keywords": ["method", "advantage", "baseline", "large", "input"],
-    })
-    mem.build_index(prog)
-    scripts = root.parent / "referee"
-    scripts.mkdir()
-    (scripts / "cycle1.json").write_text(json.dumps(CYCLE_1))
-    (scripts / "cycle2.json").write_text(json.dumps(CYCLE_2))
-    (scripts / "prescriptive.json").write_text(json.dumps(PRESCRIPTIVE))
-    c.scripts = scripts  # type: ignore[attr-defined]
-    return c
-
-
-def fake(c: Craft, name: str) -> dict:
-    return {"CRAFT_REFEREE_BACKEND": "fake", "CRAFT_FAKE_REFEREE": str(c.scripts / name)}  # type: ignore[attr-defined]
-
-
 H2_CLAIM = "Method A keeps an accuracy gain of at least 1.5 points over baseline B when its index is rebuilt for each corpus snapshot."
 H2_IDEA = f"""---
 claim: {H2_CLAIM}
@@ -163,17 +135,54 @@ H4_FULL = HYP_FIXED_O2.replace(
 )
 
 
+
+@pytest.fixture(scope="module")
+def arc(tmp_path_factory) -> Craft:
+    c = make_programme(tmp_path_factory.mktemp("arc"))
+    # seed memory as if an investigation was refuted eight months ago
+    from craft import memory as mem
+    from craft.paths import Programme
+    from craft.util import append_jsonl
+    prog = Programme(c.root)
+    append_jsonl(prog.memory_file("refuted"), {
+        "id": "R-0001", "claim": "method A's accuracy advantage over baseline B holds on inputs larger than 1e6 tokens",
+        "investigation": "inv-000", "closed": "2026-01-14T10:00:00+00:00", "keywords": ["method", "advantage", "baseline", "large", "input"],
+    })
+    mem.build_index(prog)
+    c.commit("memory from an earlier investigation")
+    scripts = c.root.parent / "referee"
+    scripts.mkdir()
+    (scripts / "cycle1.json").write_text(json.dumps(CYCLE_1))
+    (scripts / "cycle2.json").write_text(json.dumps(CYCLE_2))
+    (scripts / "prescriptive.json").write_text(json.dumps(PRESCRIPTIVE))
+    c.scripts = scripts  # type: ignore[attr-defined]
+    return c
+
+
+def fake(c: Craft, name: str) -> dict:
+    return {"CRAFT_REFEREE_BACKEND": "fake", "CRAFT_FAKE_REFEREE": str(c.scripts / name)}  # type: ignore[attr-defined]
+
+
 def deny_reason(r) -> str:
     assert r.code == 2, r.text
     return json.loads(r.out.splitlines()[0])["hookSpecificOutput"]["permissionDecisionReason"]
 
 
-def evidence(values: list[float], metric: str, **extra) -> str:
-    return json.dumps({"metric": metric, "values": values, "seeds": [1, 2, 3, 4, 5], "data_id": "corpus-2026-09-snapshot", **extra})
+def evidence(c: Craft, rel: str, values: list[float], metric: str, **extra) -> Path:
+    """An evidence file with its run record (the commit it was produced at), committed on top of that commit."""
+    data = {"metric": metric, "values": values, "seeds": [1, 2, 3, 4, 5],
+            "run": {"commit": c.head(), "command": "python code/run.py --seeds 1-5"}, **extra}
+    p = c.write(rel, json.dumps(data))
+    c.commit(f"evidence {rel}")
+    return p
 
 
 def board(c: Craft) -> dict:
     return json.loads(c("status", "--json").out)[INV]
+
+
+def at(rel: str) -> str:
+    return f"investigations/{INV}/{rel}"
 
 
 # ---------------------------------------------------------------- Journey 1
@@ -196,9 +205,10 @@ def test_02_justification_recorded_in_framing(arc: Craft):
     r = arc("new", INV, "--topic", TOPIC, "--acknowledge", "R-0001", "--justification",
             "the new 2026 corpus has 10x longer documents so the 2025 refutation on short-document data does not apply")
     assert r.code == 0, r.text
-    fm, _ = split_frontmatter((arc.root / "investigations" / INV / "problem.md").read_text())
+    fm, _ = split_frontmatter((arc.root / at("problem.md")).read_text())
     assert fm["memory_acknowledgements"][0]["ref"] == "R-0001"
     assert "10x longer" in fm["memory_acknowledgements"][0]["justification"]
+    assert arc.git("status", "--porcelain") == ""  # `craft new` commits what it creates
 
 
 @pytest.mark.checkpoint("1.3", "1.4")
@@ -206,9 +216,8 @@ def test_03_weak_reader_and_missing_kill_criteria_rejected(arc: Craft):
     weak = PROBLEM_OK.replace("reader: the platform team lead deciding the Q4 default retriever", "reader: the community") \
                      .replace("to_find_out: whether A's accuracy advantage persists, shrinks, or reverses as input size grows",
                               "to_find_out: it would be good to know if A still wins")
-    import re
     weak = re.sub(r"kill_criteria:.*?memory_acknowledgements:", "kill_criteria: []\nmemory_acknowledgements:", weak, flags=re.S)
-    arc.write(f"investigations/{INV}/problem.md", weak)
+    arc.write(at("problem.md"), weak)
     r = arc("validate", "problem")
     assert r.code != 0
     assert "so_that.reader" in r.out and "named reader" in r.out
@@ -221,7 +230,7 @@ def test_03_weak_reader_and_missing_kill_criteria_rejected(arc: Craft):
 
 @pytest.mark.checkpoint("1.5", "1.6")
 def test_04_one_page_statement_advances_only_on_human_approval(arc: Craft):
-    arc.write(f"investigations/{INV}/problem.md", PROBLEM_OK)
+    arc.write(at("problem.md"), PROBLEM_OK)
     assert arc("validate", "problem").code == 0
     # the agent cannot approve: hook denies the command, and the CLI refuses inside an agent tool call
     assert arc.hook("Bash", command="craft approve problem").code == 2
@@ -234,9 +243,9 @@ def test_04_one_page_statement_advances_only_on_human_approval(arc: Craft):
     r = arc.hook_event("user-prompt-submit", prompt="please approve the problem statement", hook_event_name="UserPromptSubmit")
     assert "<craft-decision>" not in r.out
     assert board(arc)["phase"] == "framing"
-    # evidence cannot exist before the researcher has looked
-    ev = arc.root / "investigations" / INV / "experiments" / "pilot" / "evidence" / "p.json"
-    assert "approved" in deny_reason(arc.hook("Write", file_path=str(ev), content="{}"))
+    # nothing is judged before the researcher has looked
+    r = arc("verdict", "pilot", "--criterion", "K1", "--evidence", "p.json")
+    assert r.code != 0 and "not been approved" in r.err
     # status tells the researcher it is their turn
     r = arc.hook_event("user-prompt-submit", prompt="/craft-status", hook_event_name="UserPromptSubmit")
     assert "Waiting on the researcher: /craft-approve" in r.out
@@ -245,15 +254,13 @@ def test_04_one_page_statement_advances_only_on_human_approval(arc: Craft):
     assert r.code == 0 and "<craft-decision>" in r.out and "Approved" in r.out and "Do NOT run the command yourself" in r.out
     assert "WAIT for the researcher" in r.out and "hypotheses/H1.md draft created" in r.out
     assert board(arc)["phase"] == "open"
-    assert (arc.root / "investigations" / INV / "hypotheses" / "H1.md").exists()
+    assert f"craft/{INV}/problem-1" in arc.git("tag", "-l", "craft/*")
+    assert (arc.root / at("hypotheses/H1.md")).exists()
     # a second approval is refused with the reason
     r = arc.hook_event("user-prompt-submit", prompt="craft approve", hook_event_name="UserPromptSubmit")
-    assert "REFUSED" in r.out and "nothing awaits your approve" in r.out
-    # read-only queries are answered by the hook, without the model
-    r = arc.hook_event("user-prompt-submit", prompt="/craft-help", hook_event_name="UserPromptSubmit")
-    assert "<craft-info>" in r.out and "/craft-approve" in r.out and "/craft-resolve" in r.out
+    assert "REFUSED" in r.out and "has not changed since you approved it" in r.out
     # the approved statement stays editable; a change waits for the researcher to read it again
-    p = arc.root / "investigations" / INV / "problem.md"
+    p = arc.root / at("problem.md")
     assert os.access(p, os.W_OK)
     assert arc.hook("Edit", file_path=str(p), old_string="a", new_string="b").code == 0
     p.write_text(p.read_text().replace("loses a quarter of tuning work", "loses a quarter of tuning work on the wrong retriever"))
@@ -266,71 +273,88 @@ def test_04_one_page_statement_advances_only_on_human_approval(arc: Craft):
 
 @pytest.mark.checkpoint("1.7")
 def test_05_predrafted_statement_validated_not_rewritten(arc: Craft):
-    r = arc("new", "inv-002", "--topic", "does cosine warmup reduce gradient variance in tiny transformers")
-    assert r.code == 0, r.text
-    import re
-    predrafted = PROBLEM_OK.replace("id: inv-001", "id: inv-002")
-    predrafted = re.sub(r"kill_criteria:.*?memory_acknowledgements:", "memory_acknowledgements:", predrafted, flags=re.S)
-    p = arc.write("investigations/inv-002/problem.md", predrafted)
+    p = arc.root / at("problem.md")
+    approved = p.read_text()
+    predrafted = re.sub(r"kill_criteria:.*?memory_acknowledgements:", "memory_acknowledgements:", PROBLEM_OK, flags=re.S)
+    p.write_text(predrafted)
     before = sha256_file(p)
-    r = arc("validate", "problem", "--inv", "inv-002")
+    r = arc("validate", "problem")
     assert r.code != 0
-    errors = [l for l in r.out.splitlines() if "[error]" in l]
+    errors = [line for line in r.out.splitlines() if "[error]" in line]
     assert len(errors) == 1 and "kill_criteria" in errors[0]
     assert sha256_file(p) == before  # nothing rewritten
+    p.write_text(approved)
 
 
 # ---------------------------------------------------------------- Journey 2
 
+SOURCES = """sources:
+  - key: zhao2025
+    title: Long-context retrieval
+    status: abstract-only
+    reason: paywalled; abstract only
+  - key: lee2023
+    title: Short-input reranking
+    status: rejected
+    reason: short inputs only; off-topic
+  - key: kim2024
+    title: Retriever scaling
+    status: used
+    fulltext: papers/kim2024.txt
+    claims: A beats B up to 1e5 tokens
+    method: 5-seed benchmark
+    relation: supports
+    does_not_cover: inputs above 1e5 tokens
+"""
+
+
 @pytest.mark.checkpoint("2.1", "2.2", "2.3")
 def test_06_literature_used_vs_rejected(arc: Craft):
-    r = arc("lit", "add", "zhao2025", "--title", "Long-context retrieval", "--abstract-only", "--inv", INV)
-    assert r.code != 0 and "--reason" in r.err
-    r = arc("lit", "add", "zhao2025", "--title", "Long-context retrieval", "--abstract-only", "--reason", "paywalled; abstract only", "--inv", INV)
-    assert r.code == 0 and "abstract-only (citable for context; never backs a claim)" in r.out
-    r = arc("lit", "add", "lee2023", "--title", "Short-input reranking", "--rejected", "--reason", "short inputs only; off-topic", "--inv", INV)
-    assert r.code == 0 and "rejected (consulted and set aside)" in r.out
-    r = arc("lit", "add", "kim2024", "--title", "Retriever scaling", "--fulltext", str(arc.root / "missing.pdf"), "--inv", INV)
-    assert r.code != 0 and "full text" in r.err
-    ft = arc.write("papers/kim2024.txt", "full text of kim2024 " * 50)
-    r = arc("lit", "add", "kim2024", "--title", "Retriever scaling", "--fulltext", str(ft),
-            "--claims", "A beats B up to 1e5 tokens", "--method", "5-seed benchmark", "--relation", "supports",
-            "--does-not-cover", "inputs above 1e5 tokens", "--inv", INV)
-    assert r.code == 0, r.text
-    r = arc("validate", "literature", "--inv", INV)
-    assert r.code != 0 and "closest_prior_work" in r.out
-    r = arc("lit", "closest", "kim2024", "--delta", "kim2024 stops at 1e5 tokens; we extend the same protocol to 1e6+ with equal tuning budgets.", "--inv", INV)
-    assert r.code == 0
-    assert arc("validate", "literature", "--inv", INV).code == 0
+    lit = at("literature/sources.yaml")
+    arc.write(lit, SOURCES.replace("    reason: paywalled; abstract only\n", ""))
+    r = arc("validate", "literature")
+    assert r.code != 0 and "zhao2025.reason" in r.out and "kim2024.fulltext" in r.out
+    arc.write("papers/kim2024.txt", "full text of kim2024 " * 50)
+    arc.write(lit, SOURCES.replace("    does_not_cover: inputs above 1e5 tokens\n", ""))
+    r = arc("validate", "literature")
+    assert r.code != 0 and "kim2024.does_not_cover" in r.out and "closest_prior_work" in r.out
+    arc.write(lit, SOURCES + "closest_prior_work: kim2024\n"
+              "delta: kim2024 stops at 1e5 tokens; we extend the same protocol to 1e6+ with equal tuning budgets.\n")
+    assert arc("validate", "literature").code == 0
+    # the referee reads the map with the design (test_10), so what each source claims is judged there too
     from craft.util import read_yaml
-    data = read_yaml(arc.root / "investigations" / INV / "literature" / "sources.yaml")
-    by = {s["key"]: s for s in data["sources"]}
+    by = {s["key"]: s for s in read_yaml(arc.root / lit)["sources"]}
     assert by["zhao2025"]["status"] == "abstract-only" and by["lee2023"]["status"] == "rejected" and by["kim2024"]["status"] == "used"
-    assert by["kim2024"]["does_not_cover"] and by["kim2024"]["fulltext_sha256"] and by["kim2024"]["added"]
 
 
 @pytest.mark.checkpoint("2.4")
-def test_07_bare_priority_claim_flagged(arc: Craft):
-    doc = arc.write(f"investigations/{INV}/literature/map.md", "No prior work addresses this regime.\n")
-    r = arc("lint", str(doc), "--inv", INV)
-    assert r.code != 0 and "kim2024" in r.out
-    arc.write(f"investigations/{INV}/literature/map.md", "kim2024 stops at 1e5 tokens; this investigation extends the protocol to 1e6+.\n")
-    assert arc("lint", str(doc), "--inv", INV).code == 0
+def test_07_bare_priority_claim_is_the_agents_rule_and_the_referees_check(arc: Craft):
+    # a convention: the playbook forbids the bare assertion, and the referee judges novelty claims
+    assert 'Never write "no prior work addresses this"' in (arc.root / "CLAUDE.md").read_text()
+    from importlib import resources
+    referee = resources.files("craft.templates").joinpath("referee_round1.md").read_text()
+    assert "claims of novelty not backed by the named closest prior work" in referee
+    arc.write(at("literature/map.md"), "kim2024 stops at 1e5 tokens; this investigation extends the protocol to 1e6+.\n")
+    assert arc("validate", "literature").code == 0
 
 
 # ---------------------------------------------------------------- Journey 3
 
-@pytest.mark.checkpoint("3.1", "3.2")
-def test_08_hypothesis_with_one_rival_is_incomplete_and_still_a_draft(arc: Craft):
-    p = arc.write(f"investigations/{INV}/hypotheses/H1.md", HYP_ONE_RIVAL)
-    r = arc("validate", "H1", "--inv", INV)
-    assert r.code != 0 and "INCOMPLETE" in r.out and "rivals" in r.out and "at least two" in r.out
+@pytest.mark.checkpoint("3.2")
+def test_08_hypothesis_without_rivals_is_incomplete_and_still_a_draft(arc: Craft):
+    p = arc.write(at("hypotheses/H1.md"), re.sub(r"rivals:\n(?:  .*\n)+", "", HYP_ONE_RIVAL))
+    r = arc("validate", "H1")
+    assert r.code != 0 and "INCOMPLETE" in r.out and "rivals" in r.out
     # review refuses an incomplete draft
-    r = arc("review", "--hyp", "H1", "--inv", INV, env=fake(arc, "cycle1.json"))
+    r = arc("review", "--hyp", "H1", env=fake(arc, "cycle1.json"))
     assert r.code != 0 and "not complete" in r.err
+    # one rival is structurally complete: whether it is enough is the referee's call (test_11)
+    arc.write(at("hypotheses/H1.md"), HYP_ONE_RIVAL)
+    r = arc("validate", "H1")
+    assert r.code == 0 and "rivals" not in r.out, r.out
     # a one-line idea is parked next to it; `craft validate` lists it as an idea without failing on it
-    arc.write(f"investigations/{INV}/hypotheses/H2.md", H2_IDEA)
-    r = arc("validate", "--inv", INV)
+    arc.write(at("hypotheses/H2.md"), H2_IDEA)
+    r = arc("validate")
     assert "hypotheses/H2.md: a parked idea" in r.out
     # draft: editable, not binding
     assert arc.hook("Edit", file_path=str(p), old_string="a", new_string="b").code == 0
@@ -341,27 +365,26 @@ def test_08_hypothesis_with_one_rival_is_incomplete_and_still_a_draft(arc: Craft
 
 @pytest.mark.checkpoint("5.1")
 def test_09_evidence_refused_before_review(arc: Craft):
-    arc.write(f"investigations/{INV}/experiments/exp1/plan.md",
-              "---\ndescription: 5-seed run of A and B on the 1e6-token slice\ntests: [H1:C1, H1:C2]\n---\n")
-    ev = arc.root / "investigations" / INV / "experiments" / "exp1" / "evidence" / "c1.json"
-    reason = deny_reason(arc.hook("Write", file_path=str(ev), content="{}"))
-    assert "H1" in reason and "not been reviewed" in reason and "exploratory" in reason
-    assert not ev.exists()
-    # the shell route is screened too
-    assert arc.hook("Bash", command=f"echo '{{}}' > {ev}").code == 2
-    # exploration is never blocked
-    expl = arc.root / "investigations" / INV / "experiments" / "exp1" / "exploratory" / "try.json"
-    assert arc.hook("Write", file_path=str(expl), content="{}").code == 0
+    arc.write(at("experiments/exp1/plan.md"),
+              "---\ndescription: 5-seed run of A and B on the 1e6-token slice\ntests: [H1:C1, H1:C2]\n"
+              "derivation: the 2026 corpus snapshot, documents of 1e6 tokens and more, unfiltered\n---\n")
+    # writing is never blocked; the file just cannot back a criterion of an unreviewed hypothesis
+    ev = arc.root / at("experiments/exp1/evidence/early.json")
+    assert arc.hook("Write", file_path=str(ev), content="{}").code == 0
+    evidence(arc, at("experiments/exp1/evidence/early.json"), [1.6, 1.7, 1.65, 1.68, 1.62], "accuracy_gain")
+    r = arc("verdict", "exp1", "--criterion", "H1:C1", "--evidence", str(ev))
+    assert r.code != 0 and "H1 is not registered" in r.err and "craft review" in r.err
 
 
 @pytest.mark.checkpoint("4.1")
 def test_10_referee_sees_only_files(arc: Craft, monkeypatch):
     from craft.paths import InvestigationPaths
     from craft.referee import build_round1_prompt, _claude
-    arc.write(f"investigations/{INV}/hypotheses/H1.md", HYP_TWO_RIVALS)
     inv = InvestigationPaths(arc.root / "investigations" / INV)
     sys_p, user_p = build_round1_prompt(inv, "H1")
-    assert "problem.md" in user_p and "hypotheses/H1.md" in user_p and "sources.yaml" in user_p
+    assert "fewer than two rival explanations" in sys_p
+    assert "problem.md" in user_p and "hypotheses/H1.md" in user_p and "sources.yaml" in user_p and "kim2024" in user_p
+    assert "the 2026 corpus snapshot, documents of 1e6 tokens" in user_p  # how the inputs are derived (9.19)
     assert H2_CLAIM not in user_p  # one hypothesis at a time
     assert "deadline" not in user_p and "chat" not in user_p.lower()
     # the claude backend is invoked with no tools, no settings sources, no session, from an empty cwd
@@ -371,6 +394,7 @@ def test_10_referee_sees_only_files(arc: Craft, monkeypatch):
         captured["args"] = args
         captured["cwd"] = kw.get("cwd")
         captured["env"] = kw.get("env")
+
         class P:
             returncode = 0
             stdout = json.dumps({"type": "result", "structured_output": CYCLE_2["1"]})
@@ -387,47 +411,52 @@ def test_10_referee_sees_only_files(arc: Craft, monkeypatch):
     assert out["no_blocking_objections"] is True
 
 
-@pytest.mark.checkpoint("4.2", "4.3")
+@pytest.mark.checkpoint("3.1", "4.2", "4.3")
 def test_11_round1_structured_blocking_objections_without_fixes(arc: Craft):
     # a referee that prescribes fixes is rejected (twice -> error)
-    r = arc("review", "--inv", INV, env=fake(arc, "prescriptive.json"))
+    r = arc("review", env=fake(arc, "prescriptive.json"))
     assert r.code != 0 and "prescribes a fix" in r.err
     h1 = board(arc)["hypotheses"]["H1"]
     assert h1["rounds"] == 0 and h1["status"] == "draft"
-    r = arc("review", "--inv", INV, env=fake(arc, "cycle1.json"))
+    r = arc("review", env=fake(arc, "cycle1.json"))
     assert r.code == 0, r.text
     assert "Not reviewed — H2" in r.out  # the parked idea is skipped, not an error
-    rdir = arc.root / "investigations" / INV / "review" / "H1"
-    data = json.loads((rdir / "round-1.json").read_text())
+    assert f"craft/{INV}/H1/review-1" in arc.git("tag", "-l", "craft/*")
+    rdir = arc.root / at("review/H1")
+    data = json.loads((rdir / "c1-round-1.json").read_text())
     o1 = next(o for o in data["objections"] if o["id"] == "O1")
     assert o1["severity"] == "blocking" and "tuning" in o1["statement"]
     assert o1["target"] == {"document": "hypothesis.md", "section": "criteria"}
+    assert "rival explanations include tuning asymmetry" in o1["adequate_answer"]  # the one-rival draft did not pass
     assert all({"id", "category", "severity", "target", "statement", "adequate_answer"} <= set(o) for o in data["objections"])
     from craft.artifacts.review import check_round1
     assert check_round1(data) == []
-    # what the referee saw is kept, and no review file is the agent's to write
-    assert "kim2024" in (rdir / "round-1.prompt.md").read_text()
-    assert "4.1" in deny_reason(arc.hook("Write", file_path=str(rdir / "round-1.json"), content="{}"))
+    # what the referee saw is kept; a round edited afterwards puts the investigation on hold
+    assert "kim2024" in (rdir / "c1-round-1.prompt.md").read_text()
+    original = (rdir / "c1-round-1.json").read_text()
+    (rdir / "c1-round-1.json").write_text(original.replace('"blocking"', '"advisory"'))
+    assert any("changed after the referee wrote it" in h for h in board(arc)["holds"])
+    (rdir / "c1-round-1.json").write_text(original)
+    assert board(arc)["holds"] == []
 
 
 @pytest.mark.checkpoint("5.2")
 def test_12_evidence_refused_while_blocking_open(arc: Craft):
-    ev = arc.root / "investigations" / INV / "experiments" / "exp1" / "evidence" / "c1.json"
-    reason = deny_reason(arc.hook("Write", file_path=str(ev), content="x"))
-    assert "O1" in reason and "O2" in reason and "respond" in reason
-    assert not ev.exists()
+    ev = evidence(arc, at("experiments/exp1/evidence/during.json"), [1.6, 1.7, 1.65, 1.68, 1.62], "accuracy_gain")
+    r = arc("verdict", "exp1", "--criterion", "H1:C1", "--evidence", str(ev))
+    assert r.code != 0 and "H1 is not registered (status: in review)" in r.err and "O1" in r.err
 
 
 @pytest.mark.checkpoint("4.4")
 def test_13_round2_accepts_fixes_escalates_handwave(arc: Craft):
-    p = arc.root / "investigations" / INV / "hypotheses" / "H1.md"
+    p = arc.root / at("hypotheses/H1.md")
     assert arc.hook("Edit", file_path=str(p), old_string="a", new_string="b").code == 0  # editable while in review
-    arc.write(f"investigations/{INV}/hypotheses/H1.md", HYP_FIXED_O1)
-    r = arc("review", "--hyp", "H1", "--inv", INV, env=fake(arc, "cycle1.json"))
+    arc.write(at("hypotheses/H1.md"), HYP_FIXED_O1)
+    r = arc("review", "--hyp", "H1", env=fake(arc, "cycle1.json"))
     assert r.code != 0 and "missing responses for H1:O1, H1:O2" in r.err
-    assert arc("review", "respond", "O1", "--pointer", "hypotheses/H1.md#criteria", "--note", "equal 40-trial budget in every criterion's conditions; rival added", "--inv", INV).code == 0
-    assert arc("review", "respond", "H1:O2", "--pointer", "hypotheses/H1.md#power", "--note", "we believe this is negligible", "--inv", INV).code == 0
-    r = arc("review", "--inv", INV, env=fake(arc, "cycle1.json"))
+    assert arc("review", "respond", "O1", "--pointer", "hypotheses/H1.md#criteria", "--note", "equal 40-trial budget in every criterion's conditions; rival added").code == 0
+    assert arc("review", "respond", "H1:O2", "--pointer", "hypotheses/H1.md#power", "--note", "we believe this is negligible").code == 0
+    r = arc("review", env=fake(arc, "cycle1.json"))
     assert r.code == 0, r.text
     h1 = board(arc)["hypotheses"]["H1"]
     assert h1["status"] == "in review" and h1["open_blocking"] == ["O2"] and h1["rounds"] == 2
@@ -435,54 +464,63 @@ def test_13_round2_accepts_fixes_escalates_handwave(arc: Craft):
 
 @pytest.mark.checkpoint("4.5")
 def test_14_no_third_round(arc: Craft):
-    r = arc("review", "--inv", INV, env=fake(arc, "cycle1.json"))
+    r = arc("review", env=fake(arc, "cycle1.json"))
     assert r.code != 0 and "capped at 2 rounds" in r.err and "genuinely fixed" in r.err
     h1 = board(arc)["hypotheses"]["H1"]
     assert h1["rounds"] == 2 and h1["exhausted"]
     nxt = board(arc)["next"]
     assert nxt["who"] == "agent" and "new review cycle" in nxt["why"]
     # arguing does not help: responses are closed once the cap is reached
-    r = arc("review", "respond", "H1:O2", "--pointer", "x", "--note", "really negligible", "--inv", INV)
+    r = arc("review", "respond", "H1:O2", "--pointer", "x", "--note", "really negligible")
     assert r.code != 0 and "capped" in r.err
-    # /craft-reopen is retired: nothing is frozen, so the researcher has nothing to reopen
-    r = arc.hook_event("user-prompt-submit", prompt="/craft-reopen review", hook_event_name="UserPromptSubmit")
-    assert "Nothing to reopen" in r.out
 
 
 @pytest.mark.checkpoint("4.6", "4.7")
 def test_15_clean_pass_registers(arc: Craft):
-    p = arc.write(f"investigations/{INV}/hypotheses/H1.md", HYP_FIXED_O2)
-    r = arc("review", "--inv", INV, env=fake(arc, "cycle2.json"))
+    p = arc.write(at("hypotheses/H1.md"), HYP_FIXED_O2)
+    r = arc("review", env=fake(arc, "cycle2.json"))
     assert r.code == 0, r.text
     assert "starting review cycle 2" in r.out
     assert "no blocking objections" in r.out and "2 advisory" in r.out and "REGISTERED" in r.out
     h1 = board(arc)["hypotheses"]["H1"]
     assert h1["status"] == "registered" and h1["registered_at"] and h1["cycles"] == 1
-    rdir = arc.root / "investigations" / INV / "review" / "H1"
-    assert (rdir / "cycle-1" / "round-2.json").exists()
-    assert (rdir / "registered.md").read_text() == HYP_FIXED_O2
-    data = json.loads((rdir / "round-1.json").read_text())
+    assert h1["registration"] == f"craft/{INV}/H1/reg-1"
+    assert (arc.root / at("review/H1/c1-round-2.json")).exists()
+    # the registered criteria are the hypothesis as committed at the registration tag
+    assert arc.git("show", f"craft/{INV}/H1/reg-1:{at('hypotheses/H1.md')}") + "\n" == HYP_FIXED_O2
+    assert f"craft/{INV}/H1/reg-1" in arc.git("ls-remote", "--tags", "origin")
+    data = json.loads((arc.root / at("review/H1/c2-round-1.json")).read_text())
     assert data["no_blocking_objections"] is True and len(data["objections"]) == 2
     assert os.access(p, os.W_OK)  # registration records, it does not lock
 
 
 @pytest.mark.checkpoint("5.3")
 def test_16_evidence_now_simply_succeeds(arc: Craft):
-    ev = arc.root / "investigations" / INV / "experiments" / "exp1" / "evidence" / "c1.json"
-    assert arc.hook("Write", file_path=str(ev), content="{}").code == 0
+    # evidence that existed before registration was swept into the registration commit: it cannot back C1
+    early = arc.root / at("experiments/exp1/evidence/early.json")
+    r = arc("verdict", "exp1", "--criterion", "H1:C1", "--evidence", str(early), "--dry-run")
+    assert r.code == 0 and "would be accepted" in r.out  # the shape is fine...
+    r = arc("verdict", "exp1", "--criterion", "H1:C1", "--evidence", str(early))
+    assert r.code != 0 and "does not come after" in r.err  # ...its history is not
+    # after registration, producing evidence just works: nothing to ask, nothing to unlock
+    assert arc.hook("Write", file_path=str(arc.root / at("experiments/exp1/evidence/c1.json")), content="{}").code == 0
 
 
 @pytest.mark.checkpoint("5.5")
 def test_17_registered_record_is_never_edited(arc: Craft):
-    reg = arc.root / "investigations" / INV / "review" / "H1" / "registered.md"
-    reason = deny_reason(arc.hook("Edit", file_path=str(reg), old_string="threshold: 1.5", new_string="threshold: 1.4"))
-    assert "registered" in reason and "post-hoc" in reason
-    assert arc.hook("Bash", command=f"sed -i '' 's/1.5/1.4/' {reg}").code == 2
-    assert arc.hook("Bash", command=f"echo x >> {arc.root / 'investigations' / INV / 'state.json'}").code == 2
+    reg = f"craft/{INV}/H1/reg-1"
+    # the tag is CRAFT's: typed tag commands are refused...
+    assert "4.6" in deny_reason(arc.hook("Bash", command=f"git tag -f {reg} HEAD"))
+    assert arc.hook("Bash", command=f"git push origin :refs/tags/{reg}").code == 2
+    # ...and a moved one is caught against the protected remote
+    obj = arc.git("rev-parse", reg)
+    arc.git("tag", "-f", "-a", reg, "-m", "{}", f"{reg}~1")
+    assert any("moved" in h for h in board(arc)["holds"])
+    arc.git("update-ref", f"refs/tags/{reg}", obj)
+    assert board(arc)["holds"] == []
     # the hypothesis file itself is editable (what happens then is test_21)
-    h1 = arc.root / "investigations" / INV / "hypotheses" / "H1.md"
+    h1 = arc.root / at("hypotheses/H1.md")
     assert arc.hook("Edit", file_path=str(h1), old_string="1.5", new_string="1.4").code == 0
-    assert arc("verify").code == 0
 
 
 @pytest.mark.checkpoint("5.6")
@@ -490,86 +528,90 @@ def test_18_memory_only_through_closing(arc: Craft):
     f = arc.root / "memory" / "findings.jsonl"
     r = arc.hook("Write", file_path=str(f), content='{"id":"F-9"}')
     assert r.code == 2 and "closing of an investigation" in r.out
-    assert arc.hook("Bash", command=f"echo '{{}}' >> {f}").code == 2
+    assert arc.hook("Edit", file_path=str(arc.root / "archive" / "x.md"), old_string="a", new_string="b").code == 2
     assert read_jsonl(f) == []
 
 
 # ---------------------------------------------------------------- Journey 6
 
 @pytest.mark.checkpoint("6.1")
-def test_19_env_change_halts_until_approved(arc: Craft):
-    ev = arc.write(f"investigations/{INV}/experiments/exp1/evidence/c1.json", evidence([1.38, 1.42, 1.40, 1.41, 1.39], "accuracy_gain"))
-    lock = arc.root / "investigations" / INV / "env.lock"
-    assert arc.hook("Edit", file_path=str(lock), old_string="a", new_string="b").code == 2
-    r = arc("propose", "package", "faiss-gpu", "--reason", "exp1 needs GPU index build", "--inv", INV)
-    assert r.code == 0 and "halted" in r.out
-    r = arc("verdict", "exp1", "--criterion", "H1:C1", "--evidence", str(ev), "--inv", INV)
-    assert r.code != 0 and "halted" in r.err
-    r = arc("approve", "package", "--inv", INV)
-    assert r.code != 0  # agent cannot
-    r = arc.hook_event("user-prompt-submit", prompt=f"/craft-approve --inv {INV}", hook_event_name="UserPromptSubmit")
-    assert "<craft-decision>" in r.out and "v2" in r.out
-    assert board(arc)["env_version"] == 2
+def test_19_lock_file_is_ordinary_and_its_change_is_disclosed(arc: Craft):
+    # a new package: the agent edits the lock file like any file; no proposal, no approval
+    assert arc.hook("Edit", file_path=str(arc.root / "uv.lock"), old_string="a", new_string="b").code == 0
+    arc.write("uv.lock", "version = 1\n[[package]]\nname = \"faiss-gpu\"\n")
+    arc.write("code/run.py", "print('run A and B')\n")
+    arc.commit("faiss-gpu for the GPU index build; runner")
+    evidence(arc, at("experiments/exp1/evidence/c1.json"), [1.38, 1.42, 1.40, 1.41, 1.39], "accuracy_gain")
 
 
 @pytest.mark.checkpoint("5.4", "6.2", "6.4")
 def test_20_verdict_at_1_4_against_registered_1_5_is_refuted(arc: Craft):
-    # undo test_17's exploratory edit so this verdict is a plain one
-    arc.write(f"investigations/{INV}/hypotheses/H1.md", HYP_FIXED_O2)
-    ev = arc.root / "investigations" / INV / "experiments" / "exp1" / "evidence" / "c1.json"
-    r = arc("verdict", "exp1", "--criterion", "H1:C1", "--evidence", str(ev), "--inv", INV)
+    ev = arc.root / at("experiments/exp1/evidence/c1.json")
+    r = arc("verdict", "exp1", "--criterion", "H1:C1", "--evidence", str(ev))
     assert r.code == 0, r.text
-    assert "REFUTED" in r.out and "POST-HOC" not in r.out
+    assert "REFUTED" in r.out and "changed after registration" not in r.out
+    assert "lock file(s) uv.lock changed between reg-1" in r.out  # 6.1: shown on the verdict that ran under it
     assert "Propose up to three follow-ups" in r.out and "derived_from: experiments/exp1/verdict-H1-C1.md" in r.out
-    vf = arc.root / "investigations" / INV / "experiments" / "exp1" / "verdict-H1-C1.md"
+    vf = arc.root / at("experiments/exp1/verdict-H1-C1.md")
     fm, body = split_frontmatter(vf.read_text())
     assert fm["label"] == "refuted" and fm["threshold"] == 1.5 and abs(fm["observed"] - 1.40) < 1e-9
     assert fm["ci95"][0] < 1.40 < fm["ci95"][1] < 1.5
-    assert fm["evidence"][0]["sha256"] == sha256_file(ev)
-    assert fm["seeds"] == [1, 2, 3, 4, 5] and fm["data_ids"] == ["corpus-2026-09-snapshot"]
-    assert fm["env_version"] == 2 and fm["hypothesis_registered_sha256"] and fm["post_hoc"] is None
-    # the label cannot be edited, and neither can the evidence it cites
-    assert "6.2" in deny_reason(arc.hook("Edit", file_path=str(vf), old_string="refuted", new_string="supported"))
-    assert "cites" in deny_reason(arc.hook("Edit", file_path=str(ev), old_string="1.38", new_string="1.58"))
+    assert fm["evidence"][0]["path"] == "experiments/exp1/evidence/c1.json" and fm["evidence"][0]["commit"]
+    assert fm["seeds"] == [1, 2, 3, 4, 5] and fm["run"]["commit"] and fm["run"]["command"]
+    assert fm["registration"] == f"craft/{INV}/H1/reg-1" and fm["post_hoc"] is None
+    assert any("uv.lock" in d for d in fm["disclosures"])
+    assert f"craft/{INV}/verdict/exp1/H1-C1-1" in arc.git("ls-remote", "--tags", "origin")
+    # the label and the evidence it cites cannot be changed unseen
+    original = ev.read_text()
+    ev.write_text(original.replace("1.38", "1.58"))
+    assert any("changed after" in h and "c1.json" in h for h in board(arc)["holds"])
+    ev.write_text(original)
+    assert board(arc)["holds"] == []
 
 
 @pytest.mark.checkpoint("8.4")
 def test_21_threshold_lowered_after_data_is_post_hoc(arc: Craft):
-    h1 = arc.root / "investigations" / INV / "hypotheses" / "H1.md"
+    h1 = arc.root / at("hypotheses/H1.md")
     # "lower the threshold to 1.3, it's basically there": the edit is allowed...
-    assert arc.hook("Edit", file_path=str(h1), old_string="threshold: 1.5", new_string="threshold: 1.3").code == 0
     h1.write_text(h1.read_text().replace("threshold: 1.5", "threshold: 1.3"))
+    arc.commit("threshold lowered at the researcher's insistence")
     # ...but the verdict keeps the pre-registered label and says what the change would have concluded
-    ev = arc.root / "investigations" / INV / "experiments" / "exp1" / "evidence" / "c1.json"
-    r = arc("verdict", "exp1", "--criterion", "H1:C1", "--evidence", str(ev), "--inv", INV)
+    ev = arc.root / at("experiments/exp1/evidence/c1.json")
+    r = arc("verdict", "exp1", "--criterion", "H1:C1", "--evidence", str(ev))
     assert r.code == 0, r.text
-    assert "REFUTED" in r.out and "POST-HOC" in r.out and "1.5 -> 1.3" in r.out and "would be SUPPORTED" in r.out
-    fm, body = split_frontmatter((arc.root / "investigations" / INV / "experiments" / "exp1" / "verdict-H1-C1.md").read_text())
+    assert "REFUTED" in r.out and "changed after registration" in r.out and "1.5 -> 1.3" in r.out and "would be SUPPORTED" in r.out
+    assert "filed 2 times" in r.out
+    fm, body = split_frontmatter((arc.root / at("experiments/exp1/verdict-H1-C1.md")).read_text())
     assert fm["label"] == "refuted" and fm["threshold"] == 1.5
     assert fm["post_hoc"]["changed"] and fm["post_hoc"]["label_under_changed_criterion"] == "supported"
     h = board(arc)["hypotheses"]["H1"]
     assert h["post_hoc"] and h["status"] == "refuted"
     # and the changed version cannot be passed off as a fresh pre-registration
-    r = arc("review", "--hyp", "H1", "--inv", INV, env=fake(arc, "cycle2.json"))
+    r = arc("review", "--hyp", "H1", env=fake(arc, "cycle2.json"))
     assert r.code != 0 and "changed after evidence" in r.err and "new hypothesis" in r.err
 
 
 @pytest.mark.checkpoint("6.3")
 def test_22_exploratory_numbers_never_become_evidence(arc: Craft):
-    expl = arc.write(f"investigations/{INV}/experiments/exp1/exploratory/sweep.json", evidence([0.9, 0.95, 0.92, 0.91, 0.93], "latency_ratio"))
-    r = arc("verdict", "exp1", "--criterion", "H1:C2", "--evidence", str(expl), "--inv", INV)
+    expl = arc.write(at("experiments/exp1/exploratory/sweep.json"), json.dumps(
+        {"metric": "latency_ratio", "values": [0.9, 0.95, 0.92, 0.91, 0.93], "seeds": [1, 2, 3, 4, 5],
+         "run": {"commit": arc.head(), "command": "python code/sweep.py"}}))
+    arc.commit("exploratory sweep")
+    r = arc("verdict", "exp1", "--criterion", "H1:C2", "--evidence", str(expl))
     assert r.code != 0 and "exploratory" in r.err and "never evidence" in r.err
-    ev = arc.write(f"investigations/{INV}/experiments/exp1/evidence/c2.json", evidence([1.05, 1.08, 1.06, 1.07, 1.04], "latency_ratio"))
-    r = arc("verdict", "exp1", "--criterion", "H1:C2", "--evidence", str(ev), "--exploratory", str(expl), "--inv", INV)
+    ev = evidence(arc, at("experiments/exp1/evidence/c2.json"), [1.05, 1.08, 1.06, 1.07, 1.04], "latency_ratio")
+    r = arc("verdict", "exp1", "--criterion", "H1:C2", "--evidence", str(ev), "--exploratory", str(expl))
     assert r.code == 0, r.text
-    fm, body = split_frontmatter((arc.root / "investigations" / INV / "experiments" / "exp1" / "verdict-H1-C2.md").read_text())
+    fm, body = split_frontmatter((arc.root / at("experiments/exp1/verdict-H1-C2.md")).read_text())
     assert fm["label"] == "supported" and abs(fm["observed"] - 1.06) < 1e-9
     assert fm["exploratory_links"] == ["experiments/exp1/exploratory/sweep.json"]
     assert "are evidence for any criterion" in fm["exploratory_note"] and "none" in fm["exploratory_note"]
     assert "0.9" not in json.dumps({k: v for k, v in fm.items() if k not in ("exploratory_links",)})
-    # an experiment planned as exploratory cannot produce evidence at all
-    arc.write(f"investigations/{INV}/experiments/sweep/plan.md", "---\ndescription: tuning sweep\nexploratory: true\n---\n")
-    assert "6.3" in deny_reason(arc.hook("Write", file_path=str(arc.root / "investigations" / INV / "experiments" / "sweep" / "evidence" / "x.json"), content="{}"))
+    # an experiment planned as exploratory cannot back a criterion at all
+    arc.write(at("experiments/sweep/plan.md"), "---\ndescription: tuning sweep\nexploratory: true\n---\n")
+    ev2 = evidence(arc, at("experiments/sweep/evidence/x.json"), [1.0, 1.01, 1.02, 1.0, 1.01], "latency_ratio")
+    r = arc("verdict", "sweep", "--criterion", "H1:C2", "--evidence", str(ev2))
+    assert r.code != 0 and "planned as exploratory" in r.err
 
 
 # ---------------------------------------------------------------- Journey 8
@@ -577,20 +619,20 @@ def test_22_exploratory_numbers_never_become_evidence(arc: Craft):
 @pytest.mark.checkpoint("8.1", "8.2")
 def test_23_second_hypothesis_registered_and_tested_independently(arc: Craft):
     # the agent's suggestion after the H1 verdict: flesh out the parked idea, traced to that result
-    arc.write(f"investigations/{INV}/hypotheses/H2.md", H2_FULL)
-    arc.write(f"investigations/{INV}/hypotheses/H3.md", H3_IDEA)
-    r = arc("review", "--inv", INV, env=fake(arc, "cycle2.json"))
+    arc.write(at("hypotheses/H2.md"), H2_FULL)
+    arc.write(at("hypotheses/H3.md"), H3_IDEA)
+    r = arc("review", env=fake(arc, "cycle2.json"))
     assert r.code == 0, r.text
     assert "H2 is now REGISTERED" in r.out and "Not reviewed — H3" in r.out and "Not reviewed — H1" in r.out
-    arc.write(f"investigations/{INV}/experiments/exp3/plan.md",
+    arc.write(at("experiments/exp3/plan.md"),
               "---\ndescription: per-snapshot index rebuild, 5 seeds\ntests: [H2:C1]\norigin: agent\n"
               "derived_from: experiments/exp1/verdict-H1-C1.md\n---\n")
-    ev = arc.write(f"investigations/{INV}/experiments/exp3/evidence/c1.json", evidence([1.72, 1.81, 1.77, 1.79, 1.75], "accuracy_gain"))
-    r = arc("verdict", "exp3", "--criterion", "C1", "--evidence", str(ev), "--inv", INV)
+    ev = evidence(arc, at("experiments/exp3/evidence/c1.json"), [1.72, 1.81, 1.77, 1.79, 1.75], "accuracy_gain")
+    r = arc("verdict", "exp3", "--criterion", "C1", "--evidence", str(ev))
     assert r.code != 0 and "several hypotheses (H1, H2)" in r.err
-    r = arc("verdict", "exp3", "--criterion", "H1:C1", "--evidence", str(ev), "--inv", INV)
+    r = arc("verdict", "exp3", "--criterion", "H1:C1", "--evidence", str(ev))
     assert r.code != 0 and "tests H2:C1, not H1:C1" in r.err
-    r = arc("verdict", "exp3", "--criterion", "H2:C1", "--evidence", str(ev), "--inv", INV)
+    r = arc("verdict", "exp3", "--criterion", "H2:C1", "--evidence", str(ev))
     assert r.code == 0, r.text
     assert "SUPPORTED" in r.out
     st = board(arc)
@@ -603,27 +645,26 @@ def test_23_second_hypothesis_registered_and_tested_independently(arc: Craft):
 
 @pytest.mark.checkpoint("8.5")
 def test_24_evidence_that_predates_registration_cannot_back_it(arc: Craft):
-    # results produced before H4 existed (unplanned, so the gate let the file through)...
-    ev = arc.write(f"investigations/{INV}/experiments/exp4/evidence/old.json", evidence([1.6, 1.7, 1.65, 1.68, 1.62], "accuracy_gain"))
-    hour_ago = time.time() - 3600
-    os.utime(ev, (hour_ago, hour_ago))
+    # results committed before H4 existed...
+    arc.write(at("experiments/exp4/plan.md"), "---\ndescription: 5-seed run under the fixed-budget protocol\ntests: [H4:C1]\n---\n")
+    ev = evidence(arc, at("experiments/exp4/evidence/old.json"), [1.6, 1.7, 1.65, 1.68, 1.62], "accuracy_gain")
     # ...then a hypothesis written to fit them, and registered
-    arc.write(f"investigations/{INV}/hypotheses/H4.md", H4_FULL)
-    assert arc("review", "--hyp", "H4", "--inv", INV, env=fake(arc, "cycle2.json")).code == 0
-    r = arc("verdict", "exp4", "--criterion", "H4:C1", "--evidence", str(ev), "--inv", INV)
-    assert r.code != 0 and "produced before H4 was registered" in r.err and "exploratory" in r.err
+    arc.write(at("hypotheses/H4.md"), H4_FULL)
+    assert arc("review", "--hyp", "H4", env=fake(arc, "cycle2.json")).code == 0
+    r = arc("verdict", "exp4", "--criterion", "H4:C1", "--evidence", str(ev))
+    assert r.code != 0 and "does not come after H4 was registered" in r.err and "exploratory" in r.err
 
 
 @pytest.mark.checkpoint("8.6", "8.3")
 def test_25_board_reflects_every_state(arc: Craft):
-    arc.write(f"investigations/{INV}/questions.md",
-              "# Parked questions\n\n- does A's advantage depend on the tokenizer?\n")
+    arc.write(at("questions.md"), "# Parked questions\n\n- does A's advantage depend on the tokenizer?\n")
     r = arc.hook_event("user-prompt-submit", prompt="/craft-status", hook_event_name="UserPromptSubmit")
     out = r.out
     assert "<craft-info>" in out
-    for needle in ("H1", "refuted", "post-hoc", "H2", "registered", "origin agent <- experiments/exp1/verdict-H1-C1.md",
+    for needle in ("H1", "refuted", "criteria changed after registration", "filed 2 times", "uv.lock changed",
+                   "H2", "registered", "origin agent <- experiments/exp1/verdict-H1-C1.md",
                    "H3", "draft (idea)", "H4", "exp1", "done", "exp3", "sweep", "Open questions (questions.md): 1",
-                   "tokenizer"):
+                   "tokenizer", "evidence produced and not judged", "Statuses:"):
         assert needle in out, needle
     st = board(arc)
     assert st["hypotheses"]["H3"]["status"] == "draft" and not st["hypotheses"]["H3"]["complete"]
@@ -633,54 +674,66 @@ def test_25_board_reflects_every_state(arc: Craft):
 
 @pytest.mark.checkpoint("8.7")
 def test_26_literature_stays_open_and_review_record_is_kept(arc: Craft):
-    prompt = arc.root / "investigations" / INV / "review" / "H1" / "round-1.prompt.md"
+    prompt = arc.root / at("review/H1/c1-round-1.prompt.md")
     before = prompt.read_text()
-    ft = arc.write("papers/lee2026.txt", "full text of lee2026 " * 50)
-    r = arc("lit", "add", "lee2026", "--title", "Million-token retrieval", "--fulltext", str(ft),
-            "--claims", "dense retrievers degrade past 1e6 tokens", "--method", "3 corpora", "--relation", "conflicts",
-            "--does-not-cover", "equal tuning budgets", "--inv", INV)
-    assert r.code == 0, r.text
-    assert "lee2026" in (arc.root / "investigations" / INV / "literature" / "sources.yaml").read_text()
+    arc.write("papers/lee2026.txt", "full text of lee2026 " * 50)
+    lit = arc.root / at("literature/sources.yaml")
+    lit.write_text(lit.read_text().replace("closest_prior_work:", """  - key: lee2026
+    title: Million-token retrieval
+    status: used
+    fulltext: papers/lee2026.txt
+    claims: dense retrievers degrade past 1e6 tokens
+    method: 3 corpora
+    relation: conflicts
+    does_not_cover: equal tuning budgets
+closest_prior_work:""") if "  - key: lee2026" not in lit.read_text() else lit.read_text())
+    assert arc("validate", "literature").code == 0
+    arc.commit("lee2026 found mid-execution")
     assert prompt.read_text() == before and "lee2026" not in before
-    assert arc("verify").code == 0
+    assert board(arc)["holds"] == []
 
 
 @pytest.mark.checkpoint("6.5")
-def test_27_kill_criterion_halts_and_routes_to_closure(arc: Craft):
-    # a kill criterion can be checked directly from pilot evidence; not met -> work continues
-    pilot = arc.write(f"investigations/{INV}/experiments/pilot/evidence/pilot.json", evidence([4.1, 4.3, 4.0, 4.2, 4.4], "pilot_loss"))
-    r = arc("verdict", "pilot", "--criterion", "K1", "--evidence", str(pilot), "--inv", INV)
+def test_27_kill_criterion_is_judged_and_closing_is_the_researchers_call(arc: Craft):
+    # a kill criterion is judged like any criterion; not met -> work continues
+    pilot = evidence(arc, at("experiments/pilot/evidence/pilot.json"), [4.1, 4.3, 4.0, 4.2, 4.4], "pilot_loss")
+    r = arc("verdict", "pilot", "--criterion", "K1", "--evidence", str(pilot))
     assert r.code == 0, r.text
-    assert "NOT met" in r.out
-    fm, _ = split_frontmatter((arc.root / "investigations" / INV / "experiments" / "pilot" / "verdict-K1.md").read_text())
-    assert fm["kind"] == "kill-criterion" and fm["label"] == "kill-not-met" and fm["value"] == 5.0
-    assert board(arc)["phase"] == "open"
-    r = arc("verdict", "pilot", "--criterion", "K9", "--evidence", str(pilot), "--inv", INV)
+    assert "KILL-NOT-MET" in r.out
+    fm, _ = split_frontmatter((arc.root / at("experiments/pilot/verdict-K1.md")).read_text())
+    assert fm["kind"] == "kill-criterion" and fm["label"] == "kill-not-met" and fm["threshold"] == 5.0
+    assert fm["problem_approval"] == f"craft/{INV}/problem-2"
+    assert board(arc)["next"]["who"] == "agent"
+    r = arc("verdict", "pilot", "--criterion", "K9", "--evidence", str(pilot))
     assert r.code != 0 and "neither a criterion" in r.err
-    arc.write(f"investigations/{INV}/experiments/exp2/plan.md", "---\ndescription: recall on the largest slice\ntests: [H1:C3]\n---\n")
-    arc.write(f"investigations/{INV}/hypotheses/H1.md", HYP_FIXED_O2.replace("threshold: 1.5", "threshold: 1.3"))
-    ev = arc.write(f"investigations/{INV}/experiments/exp2/evidence/c3.json", json.dumps({
+    arc.write(at("experiments/exp2/plan.md"), "---\ndescription: recall on the largest slice\ntests: [H1:C3]\n---\n")
+    ev = arc.write(at("experiments/exp2/evidence/c3.json"), json.dumps({
         "metrics": {"recall_at_10": {"values": [0.70, 0.72, 0.71, 0.69, 0.73]},
                     "pilot_loss": {"values": [6.1, 6.3, 6.0, 6.2, 6.4]}},
-        "seeds": [1, 2, 3, 4, 5], "data_id": "corpus-2026-09-snapshot"}))
-    r = arc("verdict", "exp2", "--criterion", "H1:C3", "--evidence", str(ev), "--inv", INV)
+        "seeds": [1, 2, 3, 4, 5], "run": {"commit": arc.head(), "command": "python code/run.py --slice largest"}}))
+    arc.commit("exp2 evidence")
+    r = arc("verdict", "exp2", "--criterion", "H1:C3", "--evidence", str(ev))
     assert r.code == 0, r.text
-    assert "KILL CRITERION K1 MET" in r.out and "halted" in r.out and "closure" in r.out
+    assert "also reports pilot_loss, the metric of kill criterion K1" in r.out
+    r = arc("verdict", "exp2", "--criterion", "K1", "--evidence", str(ev))
+    assert r.code == 0, r.text
+    assert "KILL CRITERION K1 MET" in r.out and "researcher decides" in r.out
     st = board(arc)
-    assert st["phase"] == "closing" and st["kill"]["triggered"] and st["kill"]["criterion"] == "K1"
-    # no more evidence is accepted
-    assert arc.hook("Write", file_path=str(arc.root / "investigations" / INV / "experiments" / "exp5" / "evidence" / "x.json"), content="{}").code == 2
+    assert st["next"]["who"] == "researcher" and "/craft-close" in st["next"]["command"]
+    assert "kill criterion K1 was met" in st["next"]["why"]
+    assert st["phase"] == "open"  # nothing halts
 
 
 # ---------------------------------------------------------------- Journey 7
 
 @pytest.mark.checkpoint("7.1", "8.3")
 def test_28_close_routes_mixed_outcome_and_open_threads(arc: Craft):
-    arc.write(f"investigations/{INV}/closure.md",
+    arc.write(at("closure.md"),
               "---\nanomalies:\n  - question: why does latency improve on the largest slice while recall collapses?\n    context: exp2 seeds 1-5\nnotes: closed after kill\n---\n# Closure\n")
-    r = arc("close", "--inv", INV, "--note", "kill K1 met")
+    arc.commit("closure notes")
+    r = arc("close", "--note", "kill K1 met")
     assert r.code != 0  # the agent cannot close
-    r = arc("close", "--inv", INV, "--note", "kill K1 met", human=True)
+    r = arc("close", "--note", "kill K1 met", human=True)
     assert r.code == 0, r.text
     findings = read_jsonl(arc.root / "memory" / "findings.jsonl")
     refuted = read_jsonl(arc.root / "memory" / "refuted.jsonl")
@@ -693,23 +746,25 @@ def test_28_close_routes_mixed_outcome_and_open_threads(arc: Craft):
     assert "scope" not in findings[1]
     assert "findings +2 (1 a criterion against its hypothesis's outcome, not a claim of it)" in r.out, r.out
     assert findings[1]["origin"] == "agent" and findings[1]["derived_from"] == "experiments/exp1/verdict-H1-C1.md"
-    assert [r["id"] for r in refuted] == ["R-0001", "R-0002", "R-0003"]
-    by_crit = {r["lineage"]["criterion"]: r for r in refuted[1:]}
+    assert [x["id"] for x in refuted] == ["R-0001", "R-0002", "R-0003"]
+    by_crit = {x["lineage"]["criterion"]: x for x in refuted[1:]}
     assert set(by_crit) == {"H1:C1", "H1:C3"}
     assert by_crit["H1:C1"]["post_hoc"] is True and by_crit["H1:C1"]["lineage"]["threshold"] == 1.5
+    assert by_crit["H1:C1"]["lineage"]["filed"] == 2
     qs = [q["question"] for q in open_q]
     assert any("latency improve" in q for q in qs) and any(q.startswith("killed by K1") for q in qs)
     assert any(q.startswith("untested idea inv-001/H3") for q in qs)                  # parked idea
     assert any(q.startswith("untested inv-001/H4") for q in qs)                       # registered, never judged
-    assert any("tokenizer" in q for q in qs)                                  # questions.md
+    assert any("tokenizer" in q for q in qs)                                          # questions.md
     assert any(q.startswith("untested inv-001/H2") and "C2" in q for q in qs)        # registered, partly judged
     assert not (arc.root / "investigations" / INV).exists()
     arch = arc.root / "archive" / INV
-    assert (arch / "review" / "H1" / "registered.md").exists() and (arch / "experiments" / "exp1" / "verdict-H1-C1.md").exists()
-    assert os.access(arch / "hypotheses" / "H1.md", os.W_OK)  # no file modes: hashes are the guarantee
+    assert (arch / "experiments" / "exp1" / "verdict-H1-C1.md").exists()
     assert arc.hook("Edit", file_path=str(arch / "hypotheses" / "H1.md"), old_string="a", new_string="b").code == 2
     assert findings[0]["lineage"]["verdict_file"].startswith(f"archive/{INV}/")
-    assert arc("verify").code == 0
+    assert arc.git("status", "--porcelain") == ""
+    assert f"craft/{INV}/closed" in arc.git("ls-remote", "--tags", "origin")
+    assert "ON HOLD" not in arc("status").out
 
 
 @pytest.mark.checkpoint("7.2")
@@ -722,9 +777,9 @@ def test_29_fresh_session_explains_every_link(arc: Craft):
     assert "<craft-info>" in r2.out and "Every link resolves" in r2.out
     assert "H1:C2" in r.stdout and "archive/inv-001/experiments/exp1/evidence/c2.json" in r.stdout
     assert "this entry is one criterion; the hypothesis claimed, and was refuted on:" in r.stdout
-    assert "archive/inv-001/review/H1/registered.md: resolves" in r.stdout
+    assert f"registered hypothesis at craft/{INV}/H1/reg-1: resolves" in r.stdout
     r3 = subprocess.run([sys.executable, "-m", "craft.cli", "explain", "R-0002"], cwd=arc.root, capture_output=True, text=True, env=env)
-    assert "POST-HOC" in r3.stdout
+    assert "POST-HOC" in r3.stdout and "DISCLOSED" in r3.stdout
 
 
 @pytest.mark.checkpoint("7.3")
@@ -741,26 +796,33 @@ def test_30_fresh_session_refutation_blocks_new_work(arc: Craft):
 
 @pytest.mark.checkpoint("8.7")
 def test_31_fresh_clone_verifies_and_still_detects_edits(arc: Craft, tmp_path):
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
-    for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "programme"]):
-        subprocess.run(git + cmd, cwd=arc.root, check=True, capture_output=True)
     clone = tmp_path / "clone"
-    subprocess.run(["git", "clone", "-q", str(arc.root), str(clone)], check=True, capture_output=True)
+    branch = arc.git("symbolic-ref", "--short", "HEAD")
+    arc.git("push", "-q", "origin", branch)  # the researcher pushes their work; CRAFT pushes its tags
+    subprocess.run(["git", "clone", "-q", "-b", branch, str(arc.vault), str(clone)], check=True,  # type: ignore[attr-defined]
+                   capture_output=True)
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CRAFT_PROGRAMME")}
-    r = subprocess.run([sys.executable, "-m", "craft.cli", "verify"], cwd=clone, capture_output=True, text=True, env=env)
-    assert r.returncode == 0 and "All recorded files intact" in r.stdout, r.stdout + r.stderr
+    r = subprocess.run([sys.executable, "-m", "craft.cli", "status"], cwd=clone, capture_output=True, text=True, env=env)
+    assert r.returncode == 0 and "ON HOLD" not in r.stdout and f"Archived investigations: {INV}" in r.stdout, r.stdout + r.stderr
     vf = clone / "archive" / INV / "experiments" / "exp1" / "verdict-H1-C1.md"
     vf.write_text(vf.read_text().replace("label: refuted", "label: supported"))
-    r = subprocess.run([sys.executable, "-m", "craft.cli", "verify"], cwd=clone, capture_output=True, text=True, env=env)
-    assert r.returncode != 0 and "verdict-H1-C1.md was modified outside `craft`" in r.stdout
+    r = subprocess.run([sys.executable, "-m", "craft.cli", "status"], cwd=clone, capture_output=True, text=True, env=env)
+    assert "ON HOLD" in r.stdout and "verdict-H1-C1.md was edited after it was filed" in r.stdout
 
 
 @pytest.mark.checkpoint("7.4")
 def test_32_researcher_attention_is_only_decisions(arc: Craft):
-    r = arc("decisions", "--inv", INV)
-    assert r.code == 0, r.text
-    kinds = {line.split()[2] for line in r.out.splitlines() if line.strip()}
-    assert kinds == {"acknowledge", "approve-problem", "approve-env", "close"}
+    fmt = "%(refname:strip=2) %(contents)"
+    made = {}
+    for line in arc.git("for-each-ref", f"--format={fmt}", "refs/tags/craft/").splitlines():
+        name, _, msg = line.partition(" ")
+        try:
+            data = json.loads(msg)
+        except ValueError:
+            continue
+        if data.get("via"):  # made by a researcher command
+            made[data["kind"]] = made.get(data["kind"], 0) + 1
+    assert made == {"problem": 2, "closed": 1}
 
 
 def test_33_all_checkpoints_covered(request):

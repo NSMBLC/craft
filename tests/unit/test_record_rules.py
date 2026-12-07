@@ -4,7 +4,6 @@ from craft import registry
 from craft.artifacts.hypothesis import is_idea
 from craft.artifacts.verdict import extract, label_for, missing_fields
 from craft.paths import InvestigationPaths
-from craft.state import new_state
 from craft.util import CraftError, read_doc
 
 
@@ -43,23 +42,11 @@ def test_deterministic_extraction():
 
 
 def test_missing_fields_all_at_once():
-    probs = missing_fields({"metric": "k", "value": 3}, "k", [], [])
-    assert len(probs) == 3 and probs[0].startswith("uncertainty") and probs[1].startswith("seeds") and probs[2].startswith("data_id")
-    assert missing_fields({"metric": "k", "values": [1, 2], "seeds": "1-200", "data_id": "d"}, "k", [], []) == []
-    assert missing_fields({}, "k", ["1"], ["d"])[0].startswith("metric 'k'")
-
-
-def test_unreadable_evidence_counts_as_bearing(tmp_path):
-    inv = InvestigationPaths(tmp_path)
-    inv.hypotheses_dir.mkdir()
-    s = new_state("i", "t")
-    inv.hypothesis("H1").write_text("---\nclaim: c\ncriteria:\n  - {name: C1, metric: gain, op: '>=', threshold: 1, conditions: c}\n---\n")
-    d = inv.evidence_dir("e")
-    d.mkdir(parents=True)
-    (d / "k.json").write_text('{"metric": "pilot_loss", "values": [1, 2]}')
-    assert registry.evidence_for(inv, s, "H1") == []
-    (d / "raw.bin").write_bytes(b"\x00\x01")
-    assert registry.evidence_for(inv, s, "H1") == ["experiments/e/evidence/raw.bin"]
+    probs = missing_fields({"metric": "k", "value": 3}, "k", [])
+    assert len(probs) == 3 and probs[0].startswith("uncertainty") and probs[1].startswith("seeds") and probs[2].startswith("run")
+    ok = {"metric": "k", "values": [1, 2], "seeds": "1-200", "run": {"commit": "abc", "command": "python x.py"}}
+    assert missing_fields(ok, "k", []) == []
+    assert missing_fields({}, "k", ["1"])[0].startswith("metric 'k'")
 
 
 def test_outcome_branch_that_points_elsewhere_is_flagged(tmp_path):
@@ -82,4 +69,4 @@ def test_agent_instructions_stay_short():
     from importlib import resources
     text = resources.files("craft.adapters.claude_code").joinpath("CLAUDE.md").read_text()
     assert len(text.splitlines()) <= 80
-    assert "craft glossary" in text
+    assert "legend" in text and "craft glossary" not in text

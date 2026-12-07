@@ -29,5 +29,8 @@ jobs:
         run: |
           uv tool install dist/*.whl
           craft --version
+          git init -q "$RUNNER_TEMP/programme"
+          git -C "$RUNNER_TEMP/programme" config user.name ci
+          git -C "$RUNNER_TEMP/programme" config user.email ci@example.com
           craft init --path "$RUNNER_TEMP/programme"
           grep -q "craft_version:" "$RUNNER_TEMP/programme/craft.yaml"

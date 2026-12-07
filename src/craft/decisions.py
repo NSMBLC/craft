@@ -4,6 +4,8 @@ Each function performs one decision after `confirm(preview)` returns True. The C
 interactive y/N. The UserPromptSubmit hook passes an always-yes, because the researcher typing
 the exact command as a message *is* the deliberate act; the hook is a process the model does
 not control, and it only ever runs on text the researcher typed.
+
+Each decision is a commit and a `craft/` tag, pushed to the protected remote.
 """
 
 from __future__ import annotations
@@ -13,30 +15,17 @@ import shlex
 from pathlib import Path
 from typing import Callable
 
-from . import envlock, registry
-from .artifacts.closure import close_investigation
+from . import git, record, registry, verify
+from .artifacts.closure import close_investigation, validate_closure
 from .artifacts.problem import validate_problem
-from .cli_support import decision_target, load_context, verify_investigation
-from .paths import InvestigationPaths, Programme
-from .state import Approval, InvestigationState, Phase
-from .util import CraftError, append_jsonl, now_iso, read_doc, read_jsonl, sha256_file
+from .paths import Programme
+from .util import CraftError, append_jsonl, now_iso, read_doc, read_jsonl
 
 Confirm = Callable[[str], bool]
-
-REOPEN_RETIRED = (
-    "Nothing to reopen: nothing is frozen. problem.md stays editable (a changed version is "
-    "re-approved with `/craft-approve`), hypotheses stay editable (changes to criteria after registration are "
-    "shown as post-hoc), and a review that hit its round cap starts a new cycle once the hypothesis genuinely "
-    "changes (`craft review --hyp <id>`)."
-)
 
 
 class Declined(CraftError):
     """The researcher answered no."""
-
-
-def _ctx(prog: Programme, inv_id: str | None) -> tuple[InvestigationPaths, InvestigationState]:
-    return load_context(prog, inv_id)
 
 
 def _template(name: str) -> str:
@@ -45,20 +34,32 @@ def _template(name: str) -> str:
     return resources.files("craft.templates").joinpath(name).read_text(encoding="utf-8")
 
 
-def approve_problem(prog: Programme, inv_id: str | None, note: str, confirm: Confirm, via: str) -> str:
-    inv, state = _ctx(prog, inv_id)
-    state.require_untainted("approve problem")
-    state.require_phase(Phase.FRAMING, Phase.OPEN, action="approve problem")
-    reapproval = state.phase == Phase.OPEN
-    if reapproval and not registry.problem_changed(inv, state):
+def _no_holds(r: record.InvRecord, action: str) -> None:
+    holds = verify.check(r).holds
+    if holds:
+        raise CraftError(f"cannot {action}: {r.inv_id} is on hold until you look at what happened and type "
+                         "`/craft-resolve --note \"...\"`:\n  " + "\n  ".join(holds))
+
+
+def _pushed(r: record.InvRecord, names: list[str]) -> str:
+    err = verify.push(r, names)
+    return f"\nNote: {err}." if err else ""
+
+
+def approve_problem(prog: Programme, note: str, confirm: Confirm, via: str) -> str:
+    r = record.load(prog)
+    _no_holds(r, "approve the problem statement")
+    reapproval = r.approved
+    if reapproval and not r.problem_changed():
         raise CraftError("problem.md has not changed since you approved it; nothing to approve.")
+    inv = r.inv
     v = validate_problem(inv.problem, int(prog.config["limits"]["problem_max_words"]))
     if not v.ok:
         raise CraftError("problem.md is not complete:\n" + v.render())
     fm, _ = read_doc(inv.problem)
     so = fm.get("so_that") or {}
-    head = (f"Changed problem statement for {state.id} (approved version from {_last_approval(state)}):" if reapproval
-            else f"Problem statement for {state.id} ({inv.problem.relative_to(prog.root)}):")
+    head = (f"Changed problem statement for {r.inv_id} (approved version: {r.problem_approvals[-1].name}):" if reapproval
+            else f"Problem statement for {r.inv_id} ({r.rel('problem.md')}):")
     preview = "\n".join([
         head,
         f"  studying:    {fm.get('studying')}",
@@ -69,102 +70,71 @@ def approve_problem(prog: Programme, inv_id: str | None, note: str, confirm: Con
     ])
     if not confirm(preview + "\nApprove this problem statement?"):
         raise Declined("Not approved.")
-    digest = sha256_file(inv.problem)
-    state.problem_sha256 = digest
-    state.approvals.append(Approval(what="problem", when=now_iso(), sha256=digest, note=note))
-    state.attend("approve-problem", "problem.md", (note + " " if note else "") + f"[via {via}]")
-    if reapproval:
-        state.save(inv.root)
-        return preview + f"\nApproved (sha256 {digest[:12]}). Verdicts from now on record this version."
-    state.phase = Phase.OPEN
-    inv.hypotheses_dir.mkdir(exist_ok=True)
+    paths = [r.rel("problem.md")]
     created = ""
-    if not inv.hypothesis_ids():
-        inv.hypothesis("H1").write_text(_template("hypothesis.md").replace("{id}", state.id).replace("{hid}", "H1"),
+    if not reapproval and not inv.hypothesis_ids():
+        inv.hypotheses_dir.mkdir(exist_ok=True)
+        inv.hypothesis("H1").write_text(_template("hypothesis.md").replace("{id}", r.inv_id).replace("{hid}", "H1"),
                                         encoding="utf-8")
+        paths.append(r.rel("hypotheses/H1.md"))
         created = " hypotheses/H1.md draft created."
-    state.save(inv.root)
-    return preview + f"\nApproved (sha256 {digest[:12]}). The investigation is open.{created}"
+    n = git.next_number(r.problem_approvals)
+    git.commit(prog.root, paths, f"craft: {r.inv_id} problem statement approved by the researcher")
+    tag = git.make_tag(prog.root, f"{record.tag_base(r.inv_id)}problem-{n}",
+                       {"kind": "problem", "note": note, "via": via, "when": now_iso()})
+    tail = _pushed(r, [tag.name])
+    if reapproval:
+        return preview + f"\nApproved ({tag.name}). Kill criteria and verdicts from now on use this version.{tail}"
+    return preview + f"\nApproved ({tag.name}). The investigation is open.{created}{tail}"
 
 
-def _last_approval(state: InvestigationState) -> str:
-    for a in reversed(state.approvals):
-        if a.what == "problem":
-            return a.when
-    return "earlier"
-
-
-def env_approve(prog: Programme, inv_id: str | None, lock: list[Path] | None, confirm: Confirm, via: str) -> str:
-    inv, state = _ctx(prog, inv_id)
-    prop = envlock.pending(state)
-    if not prop:
-        raise CraftError("no pending environment proposal")
-    preview = f"Proposal for {state.id}: {envlock.describe(prop)} — {prop['reason']}"
-    if not confirm(preview + "\nApprove this environment change?"):
-        raise Declined("Not approved.")
-    v = envlock.approve(inv, state, lock)
-    state.attend("approve-env", prop["package"], f"{prop['reason']} [via {via}]")
-    state.save(inv.root)
-    return preview + f"\nEnvironment is now v{v} (sha256 {state.env.lock_sha256[:12]}). Subsequent verdicts record v{v}."
-
-
-def env_reject(prog: Programme, inv_id: str | None, note: str, via: str) -> str:
-    inv, state = _ctx(prog, inv_id)
-    envlock.reject(inv, state, note)
-    state.attend("reject-env", "env", f"{note} [via {via}]")
-    state.save(inv.root)
-    return "Proposal rejected; work may continue with the current environment."
-
-
-def close(prog: Programme, inv_id: str | None, note: str, confirm: Confirm, via: str) -> str:
+def close(prog: Programme, note: str, confirm: Confirm, via: str) -> str:
     """The researcher closes whenever they choose; whatever is unfinished is routed to open questions."""
-    inv, state = _ctx(prog, inv_id)
-    problems = verify_investigation(prog, state.id, full=True)
-    if problems:
-        raise CraftError("integrity problems block closure:\n  " + "\n  ".join(problems))
-    state = InvestigationState.load(inv.root)
-    state.require_untainted("close")
-    state.require_phase(Phase.OPEN, Phase.CLOSING, action="close")
-    if state.env.pending_proposal:
-        raise CraftError("an environment proposal is pending; `/craft-approve` or `/craft-reject --note ...` it first")
-    from .artifacts.closure import validate_closure
-
-    cv = validate_closure(inv.closure, state)
+    r = record.load(prog)
+    _no_holds(r, "close")
+    if not r.approved:
+        raise CraftError("the problem statement was never approved, so there is nothing to close into memory; "
+                         "approve it first (`/craft-approve`), or delete the investigation folder if it is abandoned.")
+    cv = validate_closure(r.inv.closure, r)
     if not cv.ok:
         raise CraftError("closure.md would lose anomalies as written; the agent fixes it (`craft validate closure`), "
                          "then close again:\n" + cv.render())
-    lines = [f"Closing {state.id}" + (f" (kill criterion {state.kill.criterion} met)" if state.kill.triggered else "") + ":"]
-    for h in registry.all_hypotheses(inv, state):
+    k = r.kill_met
+    lines = [f"Closing {r.inv_id}" + (f" (kill criterion {k.criterion} met)" if k else "") + ":"]
+    for h in registry.all_hypotheses(r):
         if h.status == "dropped":
             continue
-        crits = ", ".join(f"{c} {h.criteria_labels.get(c, 'untested')}" for c in h.criteria) if h.rec.registered_sha256 else "never registered"
+        crits = (", ".join(f"{c} {h.criteria_labels.get(c, 'untested')}" for c in h.criteria) if h.rec.registered
+                 else "never registered")
         lines.append(f"  {h.id} {h.status}: {crits}" + (" [post-hoc criteria change recorded]" if h.post_hoc else ""))
-    exps = registry.all_experiments(inv, state)
-    explored = [e.name for e in exps if e.exploratory and e.status == "run"]
-    pending = [e.name for e in exps if e.status in ("planned", "started", "run") and e.name not in explored]
-    if explored:
-        lines.append(f"  exploratory work recorded: {', '.join(explored)}")
+    exps = registry.all_experiments(r)
+    pending = [e.name for e in exps if e.status in ("planned", "started", "run") and not e.exploratory]
     if pending:
         lines.append(f"  experiments not finished: {', '.join(pending)}")
-    if found := registry.unjudged_evidence(inv, state, exps):
+    if found := registry.unjudged_evidence(r, exps):
         lines.append(f"  evidence with no verdict (closes as untested unless judged first): {registry.unjudged_text(found)}")
-    pq = registry.parked_questions(inv, state)
+    pq = registry.parked_questions(r.inv)
     if pq:
         n_ans = sum(q.answered for q in pq)
         lines.append(f"  questions.md: {len(pq) - n_ans} open, {n_ans} answered")
-    if inv.closure.exists():
-        cfm, _ = read_doc(inv.closure)
+    if r.inv.closure.exists():
+        cfm, _ = read_doc(r.inv.closure)
         lines.append(f"  anomalies: {len(cfm.get('anomalies') or [])}")
     preview = "\n".join(lines)
     if not confirm(preview + "\nClose and archive? Memory will be updated."):
         raise Declined("Not closed.")
-    state.phase = Phase.CLOSING
-    routed = close_investigation(prog, inv, state, (note + " " if note else "") + f"[via {via}]")
-    extra = "".join(f", {label} +{len(routed[k])}" for k, label in (("answered", "answered questions"),
-                                                                      ("exploratory", "exploratory work")) if routed[k])
+    inv_rel = r.rel("")
+    routed = close_investigation(prog, r, (note + " " if note else "") + f"[via {via}]")
+    arch_rel = prog.relpath(prog.archive_dir / r.inv_id).as_posix()
+    git.commit(prog.root, [inv_rel.rstrip("/"), arch_rel, prog.relpath(prog.memory_dir).as_posix()],
+               f"craft: {r.inv_id} closed by the researcher")
+    tag = git.make_tag(prog.root, f"{record.tag_base(r.inv_id)}closed", {"kind": "closed", "note": note, "via": via,
+                                                                          "when": now_iso(), "routed": routed})
+    r.refresh()
+    tail = _pushed(r, [t.name for t in r.tags_under("")])
     return preview + (f"\nClosed. findings +{len(routed['finding'])}{_criterion_only(prog, routed['finding'])}, "
                       f"refuted +{len(routed['refuted'])}{_criterion_only(prog, routed['refuted'])}, "
-                      f"open questions +{len(routed['open'])}{extra}. Archived to archive/{state.id}/.")
+                      f"open questions +{len(routed['open'])}. Archived to archive/{r.inv_id}/ ({tag.name}).{tail}")
 
 
 def _criterion_only(prog: Programme, ids: list[str]) -> str:
@@ -175,38 +145,19 @@ def _criterion_only(prog: Programme, ids: list[str]) -> str:
     return f" ({n} a criterion against its hypothesis's outcome, not a claim of it)" if n else ""
 
 
-def untaint(prog: Programme, inv_id: str | None, note: str, accept_current: bool, confirm: Confirm, via: str) -> str:
-    inv, state = _ctx(prog, inv_id)
-    if not state.tainted:
-        return "not tainted"
-    preview = f"Integrity hold on {state.id}:\n  " + "\n  ".join(state.taint_reasons)
-    if accept_current:
-        if not confirm(preview + "\nRe-record the CURRENT contents of the recorded files as authoritative? This is logged."):
-            raise Declined("Not untainted.")
-        for rel in list(state.records):
-            p = inv.root / rel
-            if p.exists():
-                state.records[rel] = sha256_file(p)
-            else:
-                del state.records[rel]
-        from . import data as data_mod
-
-        for did, rec in list(state.data.items()):
-            try:
-                state.data[did] = {**rec, **data_mod.snapshot(prog, prog.root / rec["path"])}
-            except CraftError:
-                del state.data[did]
-        if state.env.lock_sha256 and inv.env_lock.exists():
-            state.env.lock_sha256 = sha256_file(inv.env_lock)
-    state.tainted = False
-    reasons = list(state.taint_reasons)
-    state.taint_reasons = []
-    state.attend("untaint", state.id, note + (" [accepted current contents]" if accept_current else "") + f" [via {via}] | " + "; ".join(reasons))
-    state.save(inv.root)
-    remaining = verify_investigation(prog, state.id)
-    if remaining:
-        raise CraftError("still failing integrity (restore the files or use --accept-current):\n  " + "\n  ".join(remaining))
-    return preview + "\nUntainted."
+def resolve(prog: Programme, note: str, confirm: Confirm, via: str) -> str:
+    """Accept what is on hold, by name. The hold's causes stay in history; the tag says who accepted them."""
+    r = record.load(prog)
+    holds = verify.check(r).holds
+    if not holds:
+        return f"{r.inv_id} is not on hold."
+    preview = f"On hold, {r.inv_id}:\n  " + "\n  ".join(holds)
+    if not confirm(preview + "\nAccept these as the record? This is tagged with your note."):
+        raise Declined("Not resolved.")
+    n = git.next_number(r.tags_under("resolve-"))
+    tag = git.make_tag(prog.root, f"{record.tag_base(r.inv_id)}resolve-{n}",
+                       {"kind": "resolve", "note": note, "via": via, "when": now_iso(), "accepted": holds})
+    return preview + f"\nResolved ({tag.name}).{_pushed(r, [tag.name])}"
 
 
 def correct(prog: Programme, entry_id: str, note: str, evidence: Path | None, confirm: Confirm, via: str) -> str:
@@ -225,7 +176,9 @@ def correct(prog: Programme, entry_id: str, note: str, evidence: Path | None, co
         rel = prog.relpath(p)
         if rel is None or not p.is_file():
             raise CraftError(f"--evidence {evidence}: not a file inside the programme")
-        ev = {"path": rel.as_posix(), "sha256": sha256_file(p)}
+        if rel.as_posix() in git.dirty(prog.root):
+            raise CraftError(f"--evidence {evidence}: commit it first, so the correction cites it as it stands")
+        ev = {"path": rel.as_posix(), "commit": git.last_commit_of(prog.root, rel.as_posix())}
     preview = "\n".join([f"Memory entry {entry_id} [{rec['kind']}]: {mem.entry_text(rec)}",
                           f"  correction: {note}"] + ([f"  evidence:   {ev['path']}"] if ev else []))
     if not confirm(preview + "\nRecord this correction? The entry stays as written; the correction is shown with it."):
@@ -234,21 +187,17 @@ def correct(prog: Programme, entry_id: str, note: str, evidence: Path | None, co
     append_jsonl(prog.memory_corrections, {"id": f"C-{n:04d}", "entry": entry_id, "note": note, "evidence": ev,
                                            "when": now_iso(), "via": via})
     mem.build_index(prog)
+    git.commit(prog.root, [prog.relpath(prog.memory_dir).as_posix()], f"craft: correction C-{n:04d} on {entry_id}")
     return preview + f"\nCorrection C-{n:04d} recorded on {entry_id}."
 
 
 # ------------------------------------------------------------- typed-prompt dispatch
 
-# Accepted forms: `/craft-approve` (slash skill), `/craft approve`, `craft approve`, each with optional
-# subject and options. Read-only queries (status, help, decisions, explain) use the same channel.
-DECISION_VERBS = ("approve", "reject", "close", "reopen", "resolve", "correct")
-QUERY_VERBS = ("status", "help", "decisions", "explain", "glossary")
-TYPED_RE = re.compile(
-    r"^\s*(?:/craft[-\s]\s*|craft\s+)(approve|reject|close|reopen|resolve|correct|status|help|decisions|explain|glossary)\b(.*)$",
-    re.S,
-)
-SUBJECTS = {"approve": {"problem", "package", None}, "reject": {"package", None}, "reopen": {"problem", "review"},
-            "close": {None}, "resolve": {None}, "status": {None}, "help": {None}, "decisions": {None}}
+# Accepted forms: `/craft-approve` (slash skill), `/craft approve`, `craft approve`, each with options.
+# Read-only queries (status, explain) use the same channel.
+DECISION_VERBS = ("approve", "close", "resolve", "correct")
+QUERY_VERBS = ("status", "explain")
+TYPED_RE = re.compile(r"^\s*(?:/craft[-\s]\s*|craft\s+)(approve|close|resolve|correct|status|explain)\b(.*)$", re.S)
 
 
 def parse_typed(prompt: str) -> tuple[str, dict] | None:
@@ -267,48 +216,28 @@ def parse_typed(prompt: str) -> tuple[str, dict] | None:
         toks = shlex.split(m.group(2))
     except ValueError:
         return None
-    opts: dict = {"inv": None, "note": "", "lock": [], "incomplete": False, "accept_current": False,
-                  "subject": None, "arg": None, "evidence": None}
+    opts: dict = {"note": "", "subject": None, "arg": None, "evidence": None}
     if verb == "explain":
         if len(toks) != 1 or toks[0].startswith("-"):
             return None
         opts["arg"] = toks[0]
         return "explain", opts
-    if verb == "glossary":
-        if len(toks) > 1:
-            return None
-        opts["arg"] = toks[0] if toks else None
-        return "glossary", opts
     if toks and not toks[0].startswith("-"):
         opts["subject"] = toks.pop(0)
     if verb == "correct":
         if not opts["subject"]:
             return None
-    elif opts["subject"] not in SUBJECTS[verb]:
-        return None
-    if verb == "reopen" and opts["subject"] is None:
+    elif opts["subject"] not in (None, "problem" if verb == "approve" else None):
         return None
     i = 0
     while i < len(toks):
         t = toks[i]
-        if t == "--inv" and i + 1 < len(toks):
-            opts["inv"] = toks[i + 1]
-            i += 2
-        elif t == "--note" and i + 1 < len(toks):
+        if t == "--note" and i + 1 < len(toks):
             opts["note"] = toks[i + 1]
-            i += 2
-        elif t == "--lock" and i + 1 < len(toks):
-            opts["lock"].append(Path(toks[i + 1]))
             i += 2
         elif t == "--evidence" and i + 1 < len(toks) and verb == "correct":
             opts["evidence"] = Path(toks[i + 1])
             i += 2
-        elif t == "--incomplete":
-            opts["incomplete"] = True
-            i += 1
-        elif t == "--accept-current":
-            opts["accept_current"] = True
-            i += 1
         else:
             return None
     return verb, opts
@@ -320,63 +249,28 @@ def run_typed(prog: Programme, verb: str, o: dict) -> str:
         return True
 
     via = "typed prompt"
-    subject = o.get("subject")
-    if verb in ("approve", "reject", "close", "resolve"):
-        o = {**o, "inv": decision_target(prog, o["inv"], verb)}
     if verb == "approve":
-        subject = subject or pending_subject(prog, o["inv"], "approve")
-        if subject == "problem":
-            return approve_problem(prog, o["inv"], o["note"], typed_confirm, via)
-        return env_approve(prog, o["inv"], o["lock"], typed_confirm, via)
-    if verb == "reject":
-        pending_subject(prog, o["inv"], "reject")
-        if not o["note"]:
-            raise CraftError('`/craft-reject` needs --note "why"')
-        return env_reject(prog, o["inv"], o["note"], via)
+        return approve_problem(prog, o["note"], typed_confirm, via)
     if verb == "close":
-        return close(prog, o["inv"], o["note"], typed_confirm, via)
-    if verb == "reopen":
-        return REOPEN_RETIRED
+        return close(prog, o["note"], typed_confirm, via)
     if verb == "resolve":
         if not o["note"]:
             raise CraftError('`/craft-resolve` needs --note "what happened"')
-        return untaint(prog, o["inv"], o["note"], o["accept_current"], typed_confirm, via)
+        return resolve(prog, o["note"], typed_confirm, via)
     if verb == "correct":
         if not o["note"]:
             raise CraftError('`/craft-correct <entry-id>` needs --note "what is wrong and what is true instead"')
-        return correct(prog, subject, o["note"], o["evidence"], typed_confirm, via)
+        return correct(prog, o["subject"], o["note"], o["evidence"], typed_confirm, via)
     raise CraftError(f"unknown decision '{verb}'")
 
 
 def run_query(prog: Programme, verb: str, o: dict) -> str:
     """Read-only questions the researcher may ask directly; answered without the model."""
-    from .cli_support import RESEARCHER_HELP, decisions_text, explain_text, status_text
+    from .cli_support import explain_text, status_text
 
     if verb == "status":
         return status_text(prog)
-    if verb == "help":
-        return RESEARCHER_HELP
-    if verb == "decisions":
-        return decisions_text(prog, o["inv"])
     if verb == "explain":
         text, _broken = explain_text(prog, o["arg"])
         return text
-    if verb == "glossary":
-        from .glossary import glossary_text
-
-        return glossary_text(o["arg"])
     raise CraftError(f"unknown query '{verb}'")
-
-
-def pending_subject(prog: Programme, inv_id: str | None, verb: str) -> str:
-    """What is awaiting the researcher right now: 'problem' (framing, or changed) or 'package' (pending proposal)."""
-    inv, state = _ctx(prog, inv_id)
-    if state.env.pending_proposal:
-        return "package"
-    if verb == "approve" and (state.phase == Phase.FRAMING or registry.problem_changed(inv, state)):
-        return "problem"
-    who, cmd, why = registry.next_action(inv, state)
-    raise CraftError(
-        f"nothing awaits your {verb} in {state.id} (phase {state.phase.value}): {why}. "
-        + (f"Waiting on the {who}: `{cmd}`." if who != "nobody" else "")
-    )

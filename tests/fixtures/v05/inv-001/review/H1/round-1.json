@@ -1,0 +1,28 @@
+{
+  "no_blocking_objections": true,
+  "summary": "The design is sound; two advisory notes.",
+  "objections": [
+    {
+      "id": "A1",
+      "category": "scope",
+      "severity": "advisory",
+      "target": {
+        "document": "problem.md",
+        "section": "cost_of_not_answering"
+      },
+      "statement": "The cost is stated as a delay rather than a decision.",
+      "adequate_answer": "A decision the reader would take differently."
+    },
+    {
+      "id": "A2",
+      "category": "reproducibility",
+      "severity": "advisory",
+      "target": {
+        "document": "hypothesis.md",
+        "section": "criteria"
+      },
+      "statement": "Seeds are named but the data snapshot identifier is not fixed in the conditions.",
+      "adequate_answer": "A data snapshot identifier in the conditions."
+    }
+  ]
+}

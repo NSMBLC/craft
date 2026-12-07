@@ -1,6 +1,6 @@
 ---
 name: craft-status
-description: The board: every hypothesis and experiment with its status, open questions, whose turn it is, and the exact next command.
+description: The board: every hypothesis and experiment with its status, disclosures, holds, open questions, whose turn it is, and the exact next command.
 ---
 
 Usage: `/craft-status`

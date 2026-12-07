@@ -5,6 +5,45 @@ changes behaviour (a command, flag or field, a new refusal or warning, a change 
 patch only fixes behaviour back to what was intended. Breaking changes are marked **Breaking**. After
 upgrading, run `craft init` at the root of each programme; it reports the version it refreshed from.
 
+## 0.6.0 — 2026-12-07
+
+**Breaking.** CRAFT keeps its record in git. It prevents only the researcher's decisions, gates every result
+at the verdict, and discloses the rest. The source shrank from about 7,000 lines to 5,300. Investigations
+opened under 0.5 move over with `craft migrate`; see the README.
+
+- **Breaking:** a programme must be a git repository with a protected remote named in `craft.yaml`
+  (`remote:`), one that refuses force-pushes and tag deletion. `craft init` refuses outside git.
+- **Breaking:** `state.json` is gone. Approvals, review rounds, registrations, verdicts, accepted holds and
+  closing are annotated `craft/` tags. A registration is the commit of a clean referee round. The verdict
+  requires: a clean tree; evidence first committed after the registration tag (after the problem
+  approval, for a kill criterion); and a run record (`"run": {"commit", "command"}`) between the two.
+- **Breaking:** record files are no longer locked or hashed by CRAFT. A hold is now raised when:
+  - a tag is missing from history, or deleted or moved on the remote;
+  - a verdict, review round or cited evidence was edited after it was filed.
+- **Breaking:** one investigation is open at a time; no command takes `--inv`.
+- **Breaking:** these are gone: environment approvals (`propose`, `/craft-reject`, `env.lock`), `lock`,
+  `data add|list`, `literature add|carry|closest`, `lint`, `limitation`, `renumber`, `verify`,
+  `/craft-reopen`, `decisions`, `glossary` and `/craft-help`. In their place:
+  - lock files and data are ordinary files, and changes are disclosed;
+  - a dataset's derivation is a field of the experiment plan;
+  - a limitation is a file beside its verdict;
+  - renumbering is `git mv`, and validation flags stale references;
+  - the board carries its own legend.
+- **Breaking:** kill criteria are plain criteria judged by `craft verdict`. A met one makes closing the
+  researcher's next step, and nothing halts. The `from`/`combine` fields are no longer read; a kill criterion
+  spanning several results lists them under `inputs` in its evidence.
+- **Breaking:** memory keeps findings, refutations and open questions; the answered and exploratory kinds go.
+- **Breaking:** validators check structure only, and the referee judges design quality: the number of rival
+  explanations, the literature, the closest prior work and novelty claims. Review files are
+  `review/<H>/c<cycle>-round-<n>.*`.
+- The board discloses five deviations:
+  - criteria changed after registration;
+  - a criterion filed more than once;
+  - code or data changed between runs;
+  - a lock file changed since registration;
+  - evidence never judged.
+- `craft migrate` (the researcher, once) moves a 0.5 investigation onto the git record.
+
 ## 0.5.0 — 2026-12-06
 
 The board shows partly run experiments and uncommitted record files; environment changes can be proposed

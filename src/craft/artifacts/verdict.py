@@ -1,10 +1,10 @@
 """Verdicts are computed, not chosen (Journey 6).
 
 Evidence file (JSON or YAML) shapes accepted:
-  {"metric": "acc_gain", "values": [..per-seed..], "seeds": [...], "data_id": "...", "unit": "..."}
+  {"metric": "acc_gain", "values": [..per-seed..], "seeds": [...], "unit": "..."}
   {"metric": "acc_gain", "value": 1.4, "ci": [1.2, 1.6], "n": 5, ...}
-  {"metrics": {"acc_gain": {...as above...}, "other": {...}}, "seeds": [...], "data_id": "..."}
-  {"<metric>": 1.31, "<metric>_ci95": [1.1, 1.5]}          (flat; seeds/data_id via flags or top-level keys)
+  {"metrics": {"acc_gain": {...as above...}, "other": {...}}, "seeds": [...]}
+  {"<metric>": 1.31, "<metric>_ci95": [1.1, 1.5]}          (flat; seeds via --seed or a top-level key)
 A supplied interval states how it was computed with "interval_method" (beside "ci", or at the top level; flat
 shape: "<metric>_interval_method"); it must match the criterion's registered interval_method.
 Uncertainty is mandatory: either `values` (>=2) or `ci`, unless the registered criterion declares
@@ -95,7 +95,6 @@ class Measurement:
     ci_high: float
     n: int | None
     seeds: list | None
-    data_id: str | None
     unit: str | None
     source: str  # "values" | "ci" | "deterministic"
     deterministic: str | None = None  # why the metric has no spread, as registered
@@ -117,13 +116,13 @@ def _block(data: dict, metric: str) -> dict | None:
     block = None
     if isinstance(data.get("metrics"), dict) and metric in data["metrics"]:
         block = dict(data["metrics"][metric])
-        for k in ("seeds", "data_id", "unit", "interval_method"):
+        for k in ("seeds", "unit", "interval_method"):
             block.setdefault(k, data.get(k))
     elif data.get("metric") == metric:
         block = data
     elif isinstance(data.get(metric), (int, float)) and not isinstance(data.get(metric), bool):
         # flat shape: {"<metric>": 1.31, "<metric>_ci95": [lo, hi]} or {"<metric>_values": [...]}
-        block = {"value": data[metric], "seeds": data.get("seeds"), "data_id": data.get("data_id"), "unit": data.get(f"{metric}_unit"),
+        block = {"value": data[metric], "seeds": data.get("seeds"), "unit": data.get(f"{metric}_unit"),
                  "interval_method": data.get(f"{metric}_interval_method") or data.get("interval_method")}
         for key in (f"{metric}_ci95", f"{metric}_ci", f"{metric}_ci_95"):
             if isinstance(data.get(key), (list, tuple)) and len(data[key]) == 2:
@@ -134,7 +133,7 @@ def _block(data: dict, metric: str) -> dict | None:
         if isinstance(data.get(f"{metric}_n"), int):
             block["n"] = data[f"{metric}_n"]
     elif isinstance(data.get(f"{metric}_values"), list):
-        block = {"values": data[f"{metric}_values"], "seeds": data.get("seeds"), "data_id": data.get("data_id"), "unit": None}
+        block = {"values": data[f"{metric}_values"], "seeds": data.get("seeds"), "unit": None}
     return block
 
 
@@ -172,7 +171,7 @@ def _method_missing(metric: str, block: dict, method: str) -> str | None:
     return None
 
 
-def missing_fields(data: dict, metric: str, seeds: list, data_ids: list, deterministic: str | None = None,
+def missing_fields(data: dict, metric: str, seeds: list, deterministic: str | None = None,
                    interval_method: str | None = None) -> list[str]:
     """Everything an evidence file still lacks before it can back a verdict, all at once."""
     out = []
@@ -194,10 +193,11 @@ def missing_fields(data: dict, metric: str, seeds: list, data_ids: list, determi
         out.append("seeds: missing — which runs produced the numbers, so they can be regenerated. Put e.g. "
                    "\"seeds\": [1, 2, 3, 4, 5] (or a range, \"seeds\": \"1-200\") in the evidence file, or pass --seed. "
                    "A deterministic computation names its fixed inputs instead, e.g. \"seeds\": [\"none: exact enumeration\"].")
-    if not data_ids and not src.get("data_id") and not data.get("data_id"):
-        out.append("data_id: missing — which data the runs used, so a changed or re-downloaded input is noticed. Put e.g. "
-                   "\"data_id\": \"prices-2026-09-snapshot\" in the evidence file (ideally an id recorded with "
-                   "`craft data add`), or pass --data-id.")
+    run = data.get("run")
+    if not isinstance(run, dict) or not str(run.get("commit") or "").strip() or not str(run.get("command") or "").strip():
+        out.append("run: missing — the run record says which commit produced these numbers (code, data and lock file "
+                   "as they were) and how. Put e.g. \"run\": {\"commit\": \"<git rev-parse HEAD before the run>\", "
+                   "\"command\": \"python code/sim.py --seeds 1-5\"} in the evidence file.")
     return out
 
 
@@ -206,7 +206,6 @@ def extract(data: dict, metric: str, deterministic: str | None = None) -> Measur
     if block is None:
         raise CraftError(_metric_missing(metric))
     seeds = block.get("seeds")
-    data_id = block.get("data_id")
     unit = block.get("unit")
     if deterministic:
         vals = [float(x) for x in block["values"]] if isinstance(block.get("values"), list) and block["values"] else []
@@ -220,18 +219,18 @@ def extract(data: dict, metric: str, deterministic: str | None = None) -> Measur
         point = float(block["value"]) if block.get("value") is not None else (vals[0] if vals else None)
         if point is None:
             raise CraftError(f"'{metric}' is registered as deterministic: give the single \"value\" it produced.")
-        return Measurement(metric, point, point, point, len(vals) or 1, seeds, data_id, unit, "deterministic", deterministic)
+        return Measurement(metric, point, point, point, len(vals) or 1, seeds, unit, "deterministic", deterministic)
     if isinstance(block.get("values"), list) and len(block["values"]) >= 2:
         vals = [float(x) for x in block["values"]]
         n = len(vals)
         mean = statistics.fmean(vals)
         sd = statistics.stdev(vals)
         half = t95(n - 1) * sd / math.sqrt(n)
-        return Measurement(metric, mean, mean - half, mean + half, n, seeds, data_id, unit, "values",
+        return Measurement(metric, mean, mean - half, mean + half, n, seeds, unit, "values",
                            interval_method="t interval over per-run values")
     if block.get("value") is not None and isinstance(block.get("ci"), (list, tuple)) and len(block["ci"]) == 2:
         lo, hi = float(block["ci"][0]), float(block["ci"][1])
-        return Measurement(metric, float(block["value"]), min(lo, hi), max(lo, hi), block.get("n"), seeds, data_id, unit, "ci",
+        return Measurement(metric, float(block["value"]), min(lo, hi), max(lo, hi), block.get("n"), seeds, unit, "ci",
                            interval_method=block.get("interval_method") or None)
     raise CraftError(_uncertainty_missing(metric))
 
