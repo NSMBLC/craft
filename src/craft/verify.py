@@ -65,6 +65,11 @@ def check(r: InvRecord, remote: bool = True) -> Check:
             ev_path = r.inv.root / ev
             if cited is not None and (not ev_path.exists() or ev_path.read_text(encoding="utf-8") != cited):
                 c.holds.append(f"evidence {ev} changed after {v.tag.name} cited it")
+        for inp in v.tag.data.get("inputs") or []:
+            cited = git.show(root, v.tag.name, r.filed(inp))
+            ip = r.inv.root / inp
+            if cited is not None and (not ip.exists() or ip.read_text(encoding="utf-8") != cited):
+                c.holds.append(f"{v.file} was judged from {inp}, which changed after {v.tag.name}")
     for hid, rec in r.hyps.items():
         for rnd in rec.rounds_all:
             rel = f"review/{hid}/c{rnd.cycle}-round-{rnd.n}.json"

@@ -176,6 +176,8 @@ def correct(prog: Programme, entry_id: str, note: str, evidence: Path | None, co
         rel = prog.relpath(p)
         if rel is None or not p.is_file():
             raise CraftError(f"--evidence {evidence}: not a file inside the programme")
+        if rel.as_posix() in git.dirty(prog.root):
+            raise CraftError(f"--evidence {evidence}: commit it first, so the correction cites it as it stands")
         ev = {"path": rel.as_posix(), "commit": git.last_commit_of(prog.root, rel.as_posix())}
     preview = "\n".join([f"Memory entry {entry_id} [{rec['kind']}]: {mem.entry_text(rec)}",
                           f"  correction: {note}"] + ([f"  evidence:   {ev['path']}"] if ev else []))

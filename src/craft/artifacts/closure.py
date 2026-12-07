@@ -90,7 +90,9 @@ def close_investigation(prog: Programme, r: "InvRecord", note: str) -> dict:
         }
         if lim.exists():
             lineage["limitations_file"] = f"{arch}/{inv.rel(lim)}"
-            tags["limitations"] = [" ".join(split_frontmatter(lim.read_text(encoding="utf-8"))[1].split())[:500]]
+            lfm, lbody = split_frontmatter(lim.read_text(encoding="utf-8"))
+            tags["limitations"] = [{"text": " ".join(lbody.split())[:500], "source": (lfm or {}).get("source"),
+                                    "file": lineage["limitations_file"]}]
         if v.label == "supported":
             put("finding", "F", {"claim": claim_text, **tags, "lineage": lineage})
         elif v.label == "refuted":

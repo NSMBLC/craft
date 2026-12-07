@@ -776,8 +776,15 @@ def verdict(experiment: str,
     if problems:
         raise CraftError(f"{inv.rel(ev)} cannot back a verdict yet. Everything missing:\n  - " + "\n  - ".join(problems))
     run = _run_record(prog, data, base, first, what, inv.rel(ev))
+    inputs = _inputs(r, data, first, inv.rel(ev))
     m = extract(data, name, det)
     seeds = seed or m.seeds or []
+    if run.get("seeds") is not None:
+        extra = [x for x in seeds if x not in run["seeds"] and str(x) not in map(str, run["seeds"])]
+        if extra:
+            raise CraftError(f"{inv.rel(ev)} used seeds {', '.join(map(str, extra))}, which its run record does not list "
+                             f"(run.seeds: {run['seeds']}); inputs generated from seeds are determined by the generator's "
+                             "commit and those seeds, so rerun with the seeds recorded.")
     links = _exploratory_links(inv, experiment, exploratory)
     if is_kill:
         op, value, judged_on = crit["op"], float(crit["threshold"]), kill_judged_on(k)
@@ -803,7 +810,7 @@ def verdict(experiment: str,
         "uncertainty_source": m.source, "deterministic": m.deterministic,
         "judged_on": None if m.deterministic else judged_on, "interval_method": m.interval_method,
         "evidence": [{"path": inv.rel(ev), "commit": first}],
-        "run": run, "seeds": seeds,
+        "run": run, "seeds": seeds, "inputs": inputs or None,
         "registration" if hv else "problem_approval": base_tag.name,
         "exploratory_links": links,
         "exploratory_note": "linked for transparency; none of these numbers are evidence for any criterion" if links else None,
@@ -846,7 +853,7 @@ def verdict(experiment: str,
     n = git.next_number([t for t in r.filings(key) if t.data.get("experiment") == experiment])
     tag = git.make_tag(prog.root, f"{rc.tag_base(r.inv_id)}verdict/{experiment}/{rc.crit_slug(key)}-{n}",
                        {"kind": "verdict", "experiment": experiment, "criterion": key, "label": label,
-                        "file": inv.rel(vpath), "run": run["commit"], "base": base_tag.name, "evidence": inv.rel(ev),
+                        "file": inv.rel(vpath), "run": run["commit"], "base": base_tag.name, "evidence": inv.rel(ev), "inputs": [i["path"] for i in inputs if i["path"].rsplit("/", 1)[-1].startswith("verdict-")],
                         "post_hoc": bool(post_hoc and post_hoc.get("changed")), "when": vfm["created"]})
     r.refresh()
     _push(r, [t.name for t in r.tags_under("")])
@@ -859,6 +866,9 @@ def verdict(experiment: str,
             echo(f"KILL CRITERION {key} MET. The researcher decides whether to close the investigation or what to "
                  "pursue instead; tell them, write closure.md (anomalies -> open questions), and do not start new runs "
                  "unless they say so. Evidence already produced can still be judged.")
+            found = registry.unjudged_evidence(r)
+            if found:
+                echo(f"Evidence already produced that still has no verdict (judge it before closing): {registry.unjudged_text(found)}")
         return
     for kk in kills.values():
         if kk.get("metric") and kk["metric"] in _metric_names(data) and not any(v.criterion == kk["id"] and v.tag.data.get("evidence") == inv.rel(ev) for v in r.verdicts):
@@ -910,7 +920,37 @@ def _run_record(prog: Programme, data: dict, base: str, first: str, what: str, e
     if not git.is_ancestor(prog.root, sha, first):
         raise CraftError(f"{ev_rel} was committed at {first[:10]}, which does not descend from its run commit "
                          f"{sha[:10]}; commit the evidence on top of the commit that produced it.")
-    return {"commit": sha, "command": str(run.get("command"))}
+    out = {"commit": sha, "command": str(run.get("command"))}
+    if run.get("seeds") is not None:
+        out["seeds"] = list(run["seeds"])
+    return out
+
+
+def _inputs(r: rc.InvRecord, data: dict, first: str, ev_rel: str) -> list[dict]:
+    """Files the evidence names under `inputs`: data it read (a fetched file included) or verdicts it combines.
+    Each must be committed no later than the evidence, and a cited verdict must be one CRAFT filed, unedited."""
+    root = r.prog.root
+    out = []
+    for raw in data.get("inputs") or []:
+        rel = str(raw.get("path") if isinstance(raw, dict) else raw)
+        path = r.inv.root / rel if (r.inv.root / rel).exists() else root / rel
+        prel = r.prog.relpath(path).as_posix() if path.exists() else rel
+        fc = git.first_commit_of(root, prel) if path.exists() else None
+        if fc is None:
+            raise CraftError(f"{ev_rel} names input {rel}, which is not a committed file. Commit an input the moment it is "
+                             "fetched, then produce the evidence from it.")
+        if not git.is_ancestor(root, fc, first):
+            raise CraftError(f"{ev_rel} was committed at {first[:10]}, before its input {rel} was committed ({fc[:10]}): "
+                             "evidence cannot cite an input recorded after it. Rerun after committing the input.")
+        inner = r.inv.rel(path) if path.is_relative_to(r.inv.root) else prel
+        if path.name.startswith("verdict-") and path.suffix == ".md":
+            v = next((v for v in r.verdicts if v.file == inner), None)
+            if v is None:
+                raise CraftError(f"{ev_rel} cites {rel}, which is not a filed verdict; file it with `craft verdict` first.")
+            if git.show(root, v.tag.name, r.filed(inner)) != path.read_text(encoding="utf-8"):
+                raise CraftError(f"{ev_rel} cites {rel}, which was edited after it was filed ({v.tag.name}).")
+        out.append({"path": inner, "commit": fc})
+    return out
 
 
 def _dry_run(r: rc.InvRecord, criterion: str, evidence: Path, metric: Optional[str], seed: list[str]) -> None:

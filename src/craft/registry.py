@@ -546,7 +546,10 @@ def _short(text: str, n: int = 60) -> str:
 
 LEGEND = ("Statuses: draft (being written; idea = a claim only) -> in review -> registered (criteria fixed by review) -> "
           "supported / refuted / inconclusive (from verdicts); dropped (closes nowhere). Experiments: planned -> started "
-          "-> run -> done, or abandoned. At closure: supported criteria -> findings, refuted -> refuted, everything "
+          "-> run -> done, or abandoned. Stopping: abandoned (an experiment) or deferred (a hypothesis, by decision) -> "
+          "open question with the reason; dropped -> nowhere. Fixing the record: a limitation file beside a verdict travels "
+          "with it; /craft-correct annotates a memory entry; /craft-resolve accepts a hold. Disclosed: post-hoc criteria, "
+          "reruns, code, data or lock changes. At closure: supported criteria -> findings, refuted -> refuted, everything "
           "unfinished -> open questions.")
 
 
@@ -580,6 +583,10 @@ def board_text(r: InvRecord, holds: list[str] | None = None, disclosures: dict[s
         crits = ", ".join(f"{c} {h.criteria_labels.get(c, 'evidence, not judged' if f'{h.id}:{c}' in waiting else '—')}"
                           for c in h.criteria) if h.rec.registered else ""
         flags = []
+        lims = [v for v in r.verdicts if v.criterion.split(":")[0] == h.id
+                and r.inv.verdict_limitations(v.experiment, v.criterion).exists()]
+        if lims:
+            flags.append("LIMITATION written beside " + ", ".join(f"{v.criterion} ({v.experiment})" for v in lims))
         if parked:
             flags.append(f"{parked}; closes as an open question unless a new experiment is planned"
                          + (" or `deferred` is removed" if parked.startswith("deferred") else ""))

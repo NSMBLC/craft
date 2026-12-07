@@ -133,8 +133,12 @@ def _check_correction_evidence(prog: Programme, rec: dict, out: list[str]) -> in
     for c in rec.get("corrections") or []:
         ev = c.get("evidence")
         if ev:
+            from . import git
+
             p = prog.root / ev["path"]
             ok = p.exists()
+            if ok and ev.get("commit"):  # the evidence as it was committed when the correction cited it
+                ok = git.show(prog.root, ev["commit"], ev["path"]) == p.read_text(encoding="utf-8")
             broken += 0 if ok else 1
             out.append(f"  correction evidence {ev['path']}: {'resolves' if ok else 'BROKEN'}")
     return broken
