@@ -861,7 +861,7 @@ def verdict(experiment: str,
                  "unless they say so. Evidence already produced can still be judged.")
         return
     for kk in kills.values():
-        if kk.get("metric") and kk["metric"] in _metric_names(data) and not any(v.criterion == kk["id"] for v in r.verdicts):
+        if kk.get("metric") and kk["metric"] in _metric_names(data) and not any(v.criterion == kk["id"] and v.tag.data.get("evidence") == inv.rel(ev) for v in r.verdicts):
             echo(f"This evidence also reports {kk['metric']}, the metric of kill criterion {kk['id']}: judge it with "
                  f"`craft verdict {experiment} --criterion {kk['id']} --evidence {evidence}` before planning more work.")
     hv = registry.hyp_view(r, hid)
