@@ -60,12 +60,15 @@ def approved_packages(state: InvestigationState) -> list[str]:
             for name in h.get("released", []):
                 out.pop(_norm(name), None)
             continue
-        pkg = h.get("package")
-        if not pkg:
+        if h.get("action") == "interpreter":
+            continue
+        pkgs = h.get("added") or [h.get("package")]  # a batch addition lists every package it approved (#3)
+        if not pkgs[0]:
             m = re.match(r"approved addition of (\S+?):", h.get("note", ""))
-            pkg = m.group(1) if m else None
-        if pkg and (name := _bare(pkg)):
-            out.setdefault(_norm(name), name)
+            pkgs = [m.group(1)] if m else []
+        for pkg in pkgs:
+            if pkg and (name := _bare(pkg)):
+                out.setdefault(_norm(name), name)
     return list(out.values())
 
 
@@ -94,7 +97,7 @@ def _labels(sources: list[Path]) -> list[str]:
 DECIDE = "dropping one is an environment change the researcher decides: `craft propose remove <package or lock file> --reason ...`."
 
 
-def _read_locks(state: InvestigationState, sources: list[Path], add: str | None = None,
+def _read_locks(state: InvestigationState, sources: list[Path], add: list[str] | None = None,
                 remove: str | None = None) -> tuple[bytes, list[dict], dict[str, list[str]]]:
     """Check the lock files and combine them into one record. One file is recorded as is; several are
     recorded together, each in its own section headed by its name and hash, so a project with more than
@@ -140,8 +143,7 @@ def _read_locks(state: InvestigationState, sources: list[Path], add: str | None 
         )
     held = _held_in(state)
     names = [n for n in approved_packages(state) if not (remove and _norm(n) == _norm(remove))]
-    if add and (name := _bare(add)):
-        names.append(name)
+    names += [name for a in add or [] if (name := _bare(a))]
     packages: dict[str, list[str]] = {}
     missing = []
     for name in dict.fromkeys(names):
@@ -198,11 +200,24 @@ def describe(prop: dict) -> str:
     """A pending proposal in a few words: "adding 'scipy'", "removing 'regex'", "removing the lock file 'Cargo.lock'"."""
     if prop.get("action") == "remove-file":
         return f"removing the lock file '{prop['package']}'"
+    if prop.get("action") == "interpreter":
+        return f"changing the interpreter to '{prop['package']}'"
+    if len(prop.get("packages") or []) > 1:
+        return "adding " + ", ".join(f"'{p}'" for p in prop["packages"])
     return f"{'removing' if prop.get('action') == 'remove' else 'adding'} '{prop['package']}'"
 
 
-def propose(inv: InvestigationPaths, state: InvestigationState, package: str, reason: str,
+def propose(inv: InvestigationPaths, state: InvestigationState, package: str | list[str], reason: str,
             action: str = "add") -> dict:
+    """One decision for the researcher: add one or several packages, remove a package or a recorded lock
+    file, or change the interpreter (`action="interpreter"`, `package` the version), before it takes effect."""
+    names = [package] if isinstance(package, str) else list(package)
+    if not names or (action != "add" and len(names) != 1):
+        raise CraftError("propose one package or lock file to remove, or one interpreter version; several "
+                         "packages can be added in one proposal")
+    if len({_norm(n) for n in names}) != len(names):
+        raise CraftError("the same package is given twice")
+    package = names[0]
     if state.env.pending_proposal:
         raise CraftError(
             f"a proposal is already pending ({describe(state.env.pending_proposal)}); execution is halted "
@@ -218,8 +233,10 @@ def propose(inv: InvestigationPaths, state: InvestigationState, package: str, re
                              f"file ({', '.join(recorded_files(state)) or 'none'}); there is nothing to remove")
         else:
             package = name
-    prop = {"package": package, "action": action, "reason": reason, "when": now_iso(),
-            "from_version": state.env.version}
+    prop = {"package": package if len(names) == 1 else ", ".join(names), "action": action, "reason": reason,
+            "when": now_iso(), "from_version": state.env.version}
+    if len(names) > 1:
+        prop["packages"] = names
     make_writable(inv.env_proposal)
     write_yaml(inv.env_proposal, prop)
     state.env.pending_proposal = prop
@@ -263,26 +280,36 @@ def approve(inv: InvestigationPaths, state: InvestigationState, new_locks: list[
             if body_unchanged:
                 raise CraftError(f"env.lock does not hold {what}; nothing to remove")
         released = [n for n in approved_packages(state) if _norm(n) == _norm(what) and what not in packages]
+    elif action == "interpreter":
+        body, files, packages = _read_locks(state, new_locks) if new_locks else (None, [], {})
     elif new_locks:
-        body, files, packages = _read_locks(state, new_locks, add=what)
+        body, files, packages = _read_locks(state, new_locks, add=prop.get("packages") or [what])
     else:
         body = None
     make_writable(inv.env_lock)
     if body is not None:
         inv.env_lock.write_bytes(body)
     else:
+        line = f"python {what}" if action == "interpreter" else None
         with inv.env_lock.open("a", encoding="utf-8") as f:
-            f.write(f"{what}  # added v{state.env.version + 1} {now_iso()}\n")
+            for item in [line] if line else prop.get("packages") or [what]:
+                f.write(f"{item}  # {'interpreter' if line else 'added'} v{state.env.version + 1} {now_iso()}\n")
     state.env.version += 1
     state.env.lock_sha256 = sha256_file(inv.env_lock)
-    verb = {"add": "addition", "remove": "removal", "remove-file": "removal of the lock file"}[action]
+    verb = {"add": "addition", "remove": "removal", "remove-file": "removal of the lock file",
+            "interpreter": "interpreter change"}[action]
     entry = {
         "version": state.env.version, "when": now_iso(), "sha256": state.env.lock_sha256, "package": what,
-        "note": f"approved {verb} {'of ' if action != 'remove-file' else ''}{what}"
+        "note": f"approved {verb} {'to ' if action == 'interpreter' else 'of ' if action != 'remove-file' else ''}{what}"
                 + (f" (a package of that name stays in {', '.join(packages[what])})" if action == "remove" and what in packages else "")
                 + f": {prop['reason']}",
     }
-    if action != "add":
+    if prop.get("packages"):
+        entry["added"] = list(prop["packages"])
+    if action == "interpreter":
+        entry["action"] = action
+        entry["interpreter"] = what
+    elif action != "add":
         entry["action"] = action
         entry["released"] = released
     if files:

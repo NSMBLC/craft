@@ -52,7 +52,7 @@ messages when it matters: follow them, and fix everything a refusal lists before
    (`craft data add <path> --id <id> --derivation`, ideally before review; generated inputs with
    `--generated --seeds`, fetched ones by the runner with `--fetched`) and the environment
    (`craft lock <lock file>...`, every package manager's lock together, e.g. `craft lock uv.lock
-   Cargo.lock`) before the first verdict; a new package is `craft propose package`, dropping one (or a
+   Cargo.lock`) before the first verdict; new packages are `craft propose package <name>...` (one decision for all), an interpreter change `craft propose python <version>`, dropping one (or a
    whole lock file) is `craft propose remove`, then stop until the researcher decides. Check evidence with `--dry-run` before an expensive run,
    then `craft verdict <exp> --criterion H1:C1 --evidence <file>` (kill criteria: `--criterion K1`).
    Run and judge kill criteria first, from only the runs they need, before any other work. A met kill

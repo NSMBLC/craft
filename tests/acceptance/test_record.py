@@ -1044,3 +1044,37 @@ def test_a_partly_run_experiment_shows_as_started_with_its_last_output(programme
     assert "experiments not finished: pilot" in out
     q = next(q["question"] for q in memory(c, "open") if "pilot" in q["question"])
     assert "started but never finished (2 output file(s)" in q, q
+
+
+@pytest.mark.checkpoint("9.9")
+def test_several_packages_or_an_interpreter_change_are_one_decision(programme: Craft):
+    c = programme
+    inv = open_inv(c)
+    lock = c.write("uv.lock", 'version = 1\n[[package]]\nname = "numpy"\n')
+    assert "env.lock v2" in c("lock", str(lock), "--inv", inv).out
+    r = c("propose", "package", "scipy", "pandas", "--reason", "the standard stack", "--inv", inv)
+    assert r.code == 0 and "adding 'scipy', 'pandas'" in r.out, r.text
+    assert "adding 'scipy', 'pandas'" in c("status").out
+    r = c("propose", "package", "scipy", "Scipy", "--reason", "twice", "--inv", inv)
+    assert r.code != 0  # one proposal is pending; and a package given twice is refused anyway
+    lock.write_text(lock.read_text() + '[[package]]\nname = "scipy"\n')
+    out = typed(c, f"/craft-approve --inv {inv} --lock {lock}")
+    assert "does not contain pandas" in out and "v3" not in out, out  # every package of the batch must be in the lock
+    lock.write_text(lock.read_text() + '[[package]]\nname = "pandas"\n')
+    assert "v3" in typed(c, f"/craft-approve --inv {inv} --lock {lock}")
+    lock.write_text('version = 1\n[[package]]\nname = "numpy"\n[[package]]\nname = "scipy"\n')
+    r = c("lock", str(lock), "--inv", inv)
+    assert r.code != 0 and "does not contain pandas" in r.err  # both stay approved
+    # an interpreter change reaches the researcher before it takes effect
+    r = c("propose", "python", "3.13", "--reason", "the platform image moved to 3.13", "--inv", inv)
+    assert r.code == 0 and "changing the interpreter to '3.13'" in r.out and "Verdicts are halted" in r.out, r.text
+    assert board(c)["next"]["command"].startswith("/craft-approve")
+    assert "v4" in typed(c, f"/craft-approve --inv {inv}")
+    st = json.loads((c.root / "investigations" / inv / "state.json").read_text())
+    h = st["env"]["history"]
+    assert h[-2]["added"] == ["scipy", "pandas"]
+    assert h[-1]["action"] == "interpreter" and h[-1]["interpreter"] == "3.13" and "approved interpreter change to 3.13" in h[-1]["note"]
+    assert "python 3.13  # interpreter v4" in (c.root / "investigations" / inv / "env.lock").read_text()
+    r = c("propose", "python", "3.13", "3.14", "--reason", "x", "--inv", inv)
+    assert r.code != 0 and "one interpreter version" in r.err
+    assert c("verify").code == 0
